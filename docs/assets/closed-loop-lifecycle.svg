@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="1120" height="340" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+  <defs>
+    <pattern id="bayerDots2" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.8" fill="#1e2436" opacity="0.7"/>
+      <circle cx="6" cy="6" r="0.8" fill="#1e2436" opacity="0.45"/>
+    </pattern>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#73daca"/>
+    </marker>
+    <marker id="arrLoop" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#bb9af7"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="340" rx="8" fill="#08090c"/>
+  <rect width="1120" height="340" rx="8" fill="url(#bayerDots2)"/>
+  <rect x="1" y="1" width="1118" height="338" rx="7" fill="none" stroke="#1e2436" stroke-width="1.5"/>
+
+  <text x="32" y="40" fill="#e6edf7" font-size="16" font-weight="700" letter-spacing="1.1">CLOSED-LOOP MEMORY &amp; PROVENANCE LIFECYCLE</text>
+  <text x="32" y="59" fill="#7c88a6" font-size="11">How a memory saved in Agent A is grounded, reviewed, recalled by Agent B, and strengthened or retired by real outcomes</text>
+  <line x1="32" y1="72" x2="1088" y2="72" stroke="#1e2436" stroke-width="1"/>
+
+  <!-- Step 1 -->
+  <rect x="32" y="96" width="188" height="148" rx="4" fill="#0d111a" stroke="#2d4468" stroke-width="1.2"/>
+  <text x="46" y="118" fill="#7aa2f7" font-size="10.5" font-weight="700">STEP 1 · CAPTURE</text>
+  <text x="46" y="138" fill="#dce4f5" font-size="11.5" font-weight="700">Agent A Saves</text>
+  <text x="46" y="158" fill="#9aa7c5" font-size="10">• session_insight</text>
+  <text x="46" y="174" fill="#9aa7c5" font-size="10">• /ingest/classified</text>
+  <text x="46" y="190" fill="#9aa7c5" font-size="10">• agent-config skills</text>
+  <text x="46" y="214" fill="#7c88a6" font-size="9.5">Stamps canonical</text>
+  <text x="46" y="228" fill="#7c88a6" font-size="9.5">provenance (codex, ...)</text>
+
+  <!-- Step 2 -->
+  <rect x="248" y="96" width="188" height="148" rx="4" fill="#0d111a" stroke="#2b4a42" stroke-width="1.2"/>
+  <text x="262" y="118" fill="#73daca" font-size="10.5" font-weight="700">STEP 2 · HYGIENE</text>
+  <text x="262" y="138" fill="#dce4f5" font-size="11.5" font-weight="700">Ground &amp; Dedupe</text>
+  <text x="262" y="158" fill="#9aa7c5" font-size="10">• Junk filter &amp; dedup</text>
+  <text x="262" y="174" fill="#9aa7c5" font-size="10">• Temporal grounding</text>
+  <text x="262" y="190" fill="#9aa7c5" font-size="10">• ONNX 384d embed</text>
+  <text x="262" y="214" fill="#7c88a6" font-size="9.5">Typed edges: solution_to</text>
+  <text x="262" y="228" fill="#7c88a6" font-size="9.5">supersedes · applies_to</text>
+
+  <!-- Step 3 -->
+  <rect x="464" y="96" width="188" height="148" rx="4" fill="#0d111a" stroke="#4f4025" stroke-width="1.2"/>
+  <text x="478" y="118" fill="#e0af68" font-size="10.5" font-weight="700">STEP 3 · REVIEW GATE</text>
+  <text x="478" y="138" fill="#dce4f5" font-size="11.5" font-weight="700">Auto or Human Queue</text>
+  <text x="478" y="158" fill="#9aa7c5" font-size="10">• auto: live immediately</text>
+  <text x="478" y="174" fill="#9aa7c5" font-size="10">• review: pending queue</text>
+  <text x="478" y="190" fill="#9aa7c5" font-size="10">• 0% pending leak rate</text>
+  <text x="478" y="214" fill="#e0af68" font-size="9.5">Approve · Promote Skill</text>
+  <text x="478" y="228" fill="#f7768e" font-size="9.5">Soft Reject (no DELETE)</text>
+
+  <!-- Step 4 -->
+  <rect x="680" y="96" width="188" height="148" rx="4" fill="#0d111a" stroke="#2d4468" stroke-width="1.2"/>
+  <text x="694" y="118" fill="#7aa2f7" font-size="10.5" font-weight="700">STEP 4 · RECALL</text>
+  <text x="694" y="138" fill="#dce4f5" font-size="11.5" font-weight="700">Agent B Retrieves</text>
+  <text x="694" y="158" fill="#9aa7c5" font-size="10">• /search/v2 (RRF)</text>
+  <text x="694" y="174" fill="#9aa7c5" font-size="10">• /brief &amp; find_skills</text>
+  <text x="694" y="190" fill="#9aa7c5" font-size="10">• /stuck/check rescue</text>
+  <text x="694" y="214" fill="#7c88a6" font-size="9.5">Writes recall_ledger</text>
+  <text x="694" y="228" fill="#7c88a6" font-size="9.5">with recall_event_id</text>
+
+  <!-- Step 5 -->
+  <rect x="896" y="96" width="192" height="148" rx="4" fill="#0d111a" stroke="#443266" stroke-width="1.2"/>
+  <text x="910" y="118" fill="#bb9af7" font-size="10.5" font-weight="700">STEP 5 · PLASTICITY</text>
+  <text x="910" y="138" fill="#dce4f5" font-size="11.5" font-weight="700">Verified Feedback</text>
+  <text x="910" y="158" fill="#9aa7c5" font-size="10">• report_outcome</text>
+  <text x="910" y="174" fill="#9aa7c5" font-size="10">• helped -&gt; boost rank</text>
+  <text x="910" y="190" fill="#9aa7c5" font-size="10">• hurt -&gt; flag refresh</text>
+  <text x="910" y="214" fill="#9ece6a" font-size="9.5">Tracks tokens_saved_est</text>
+  <text x="910" y="228" fill="#bb9af7" font-size="9.5">Visible in Viewer Panel</text>
+
+  <!-- Forward arrows -->
+  <line x1="220" y1="170" x2="244" y2="170" stroke="#73daca" stroke-width="1.6" marker-end="url(#arr)"/>
+  <line x1="436" y1="170" x2="460" y2="170" stroke="#73daca" stroke-width="1.6" marker-end="url(#arr)"/>
+  <line x1="652" y1="170" x2="676" y2="170" stroke="#73daca" stroke-width="1.6" marker-end="url(#arr)"/>
+  <line x1="868" y1="170" x2="892" y2="170" stroke="#73daca" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <!-- Closed-loop feedback path -->
+  <path d="M 992 244 L 992 292 L 342 292 L 342 248" fill="none" stroke="#bb9af7" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrLoop)"/>
+  <rect x="520" y="278" width="320" height="26" rx="3" fill="#0d1018" stroke="#443266"/>
+  <text x="536" y="295" fill="#cba6f7" font-size="10.5">Closed loop: outcomes re-rank, confirm freshness, or promote to Skill</text>
+</svg>

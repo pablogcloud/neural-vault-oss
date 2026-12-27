@@ -1,0 +1,1263 @@
+#!/usr/bin/env python3
+"""vault -- thin CLI for Neural Vault (self-hosted cross-agent memory brain).
+
+Talks to the SQLite-backed FastAPI brain (brain/api/*) over REST.
+
+Config: reads NEURAL_VAULT_URL / NEURAL_VAULT_API_TOKEN (or VAULT_API_TOKEN)
+from the environment, falling back to ~/.config/neural-vault/config.env
+(KEY=VALUE, chmod 600). Run `vault init` to create the config file and
+`vault doctor` to verify server health, auth, MCP discovery, and search latency.
+
+stdlib only, no third-party deps.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import socket
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from urllib.parse import quote, urlencode
+
+SECRETS_PATH = os.path.expanduser(
+    os.environ.get("NEURAL_VAULT_CONFIG", "~/.config/neural-vault/config.env")
+)
+BASE_URL = os.environ.get("NEURAL_VAULT_URL", "http://localhost:8100")
+TIMEOUT_SECONDS = 5
+MAX_RETRIES = 2
+RETRY_BACKOFF_SECONDS = 1.5
+
+# Where `vault session start` parks the session id so later verbs in the same
+# agent run can find it. One file PER PROVENANCE, because several agents
+# (codex, grok, cron) share this machine and a single global slot would let one
+# agent's `session end` close another's session.
+#
+# KNOWN LIMITS of this cache, accepted deliberately (reviewed 2026-08-13):
+#  - Two CONCURRENT runs of the SAME provenance still share one slot; the second
+#    `start` displaces the first (it warns). There is no lock, and `end`'s
+#    read-then-delete is not atomic. Callers that genuinely run concurrently must
+#    carry the id themselves via --session or $VAULT_SESSION_ID, which bypass the
+#    cache entirely. Locking this properly is not worth the failure modes a stale
+#    lockfile would add to unattended cron agents.
+#  - An agent that sets NO provenance is recorded as "cli" (= claude-code
+#    server-side). That default is load-bearing for real Claude Code sessions and
+#    cannot be distinguished from a misconfigured agent, so the contract stands:
+#    every non-Claude caller exports VAULT_PROVENANCE (or passes --provenance).
+SESSION_STATE_DIR = os.path.expanduser("~/.cache/neural-vault")
+
+CAPTURE_STATUS_SCHEMA_VERSION = "capture-status.v1"
+_CAPTURE_STATUS_KEYS = frozenset(
+    {
+        "schema_version",
+        "session_id",
+        "lifecycle_status",
+        "insight_count",
+        "artifact_count",
+        "capture_count",
+        "capture_ready",
+    }
+)
+_CAPTURE_STATUS_INVALID_DETAIL = "Invalid capture-status.v1 response from server."
+
+# Legacy-server fallback categories when `vault read` is not given --category.
+# Sourced from scripts/vault_dedup.py PRIMARY_AXES plus legacy categories
+# still present from pre-taxonomy notes.
+FALLBACK_CATEGORIES = ["subject", "industry", "practice", "general", "unclassified"]
+
+# A declared machine name must be a bare token -- see _machine_slug.
+_MACHINE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+class VaultError(Exception):
+    def __init__(self, message, *, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def load_config(*, require_token: bool = False) -> dict:
+    env: dict[str, str] = {}
+    if os.path.exists(SECRETS_PATH):
+        with open(SECRETS_PATH, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                env[k.strip()] = v.strip().strip('"').strip("'")
+    base_url = (
+        os.environ.get("NEURAL_VAULT_URL")
+        or env.get("NEURAL_VAULT_URL")
+        or env.get("VAULT_URL")
+        or BASE_URL
+    ).strip()
+    token = (
+        os.environ.get("NEURAL_VAULT_API_TOKEN")
+        or os.environ.get("VAULT_API_TOKEN")
+        or env.get("NEURAL_VAULT_API_TOKEN")
+        or env.get("VAULT_API_TOKEN")
+        or ""
+    ).strip()
+    if require_token and not token:
+        raise VaultError(
+            f"Missing API token. Set NEURAL_VAULT_API_TOKEN or run `vault init` ({SECRETS_PATH})."
+        )
+    return {
+        "base_url": base_url,
+        "token": token,
+        "machine": env.get("VAULT_MACHINE"),
+    }
+
+
+def _request(
+    method: str,
+    path: str,
+    cfg: dict,
+    params: dict | None = None,
+    body: dict | None = None,
+    idempotent: bool = True,
+):
+    """HTTP with retries. Pass idempotent=False for writes the server does NOT
+    dedupe -- a 5xx or timeout can arrive after the write committed, so retrying
+    would file the same insight/session twice. (/ingest/classified is safe: it
+    dedupes on content_hash.)"""
+    max_retries = MAX_RETRIES if idempotent else 0
+    url = cfg["base_url"].rstrip("/") + path
+    if params:
+        url += "?" + urlencode(params)
+
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {}
+    if cfg.get("token"):
+        headers["Authorization"] = f"Bearer {cfg['token']}"
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+
+    last_err = None
+    for attempt in range(max_retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
+                raw = resp.read()
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")
+            if e.code == 401:
+                raise VaultError(
+                    f"Auth error (401): VAULT_API_TOKEN in {SECRETS_PATH} was rejected by the server."
+                ) from None
+            if 500 <= e.code < 600 and attempt < max_retries:
+                last_err = f"Server error {e.code}: {detail[:200]}"
+                time.sleep(RETRY_BACKOFF_SECONDS * (attempt + 1))
+                continue
+            raise VaultError(f"Server error ({e.code}): {detail[:500]}", status_code=e.code) from None
+        except (socket.gaierror, socket.timeout, urllib.error.URLError, ConnectionError) as e:
+            last_err = e
+            if attempt < max_retries:
+                time.sleep(RETRY_BACKOFF_SECONDS * (attempt + 1))
+                continue
+            reason = getattr(e, "reason", e)
+            if isinstance(reason, socket.gaierror):
+                raise VaultError(
+                    f"DNS failure resolving {cfg['base_url']} after {max_retries + 1} attempts "
+                    "(DNS lookup failed -- retry, or check network)."
+                ) from None
+            raise VaultError(
+                f"Network error reaching {cfg['base_url']} after {max_retries + 1} attempts: {reason}"
+            ) from None
+    raise VaultError(f"Request failed after retries: {last_err}")
+
+
+def api_get(cfg, path, params=None):
+    return _request("GET", path, cfg, params=params)
+
+
+def api_post(cfg, path, body=None, idempotent=True):
+    return _request("POST", path, cfg, body=body or {}, idempotent=idempotent)
+
+
+# ---------------------------------------------------------------------------
+# Subcommands
+# ---------------------------------------------------------------------------
+
+
+def cmd_health(args, cfg):
+    try:
+        health = api_get(cfg, "/health")
+    except VaultError as e:
+        print(f"/health: ERROR -- {e}", file=sys.stderr)
+        health = None
+    if health:
+        print(f"health: {health.get('status')}  notes={health.get('notes')}  version={health.get('version')}")
+
+    vault_health = api_get(cfg, "/lint/health")
+    print("vault_health:")
+    print(json.dumps(vault_health, indent=2))
+
+
+def cmd_add_raw(args, cfg):
+    body = args.body
+    if body == "-":
+        body = sys.stdin.read()
+    if not args.title or not body.strip():
+        raise VaultError("--title and a non-empty --body are required")
+
+    provenance = args.provenance or os.environ.get("VAULT_PROVENANCE", "cli")
+
+    tags = [t.strip() for t in (args.tags.split(",") if args.tags else []) if t.strip()]
+    primary_tag = next((t for t in tags if ":" in t), None)
+    if primary_tag:
+        secondary_tags = [t for t in tags if t != primary_tag]
+    else:
+        primary_tag = "subject:unclassified"
+        secondary_tags = list(tags)
+
+    secondary_tags.append(f"provenance:{provenance}")
+    if args.valid_until:
+        secondary_tags.append(f"valid_until:{args.valid_until}")
+
+    final_body = body.rstrip("\n")
+    if args.source_url:
+        final_body += f"\n\nSource: {args.source_url}"
+    if args.valid_until:
+        final_body += f"\nValid until: {args.valid_until}"
+
+    content_hash = hashlib.sha256(f"{args.title}\n{body}".encode()).hexdigest()
+
+    payload = {
+        "content_hash": content_hash,
+        "title": args.title,
+        "body": final_body,
+        "primary_tag": primary_tag,
+        "secondary_tags": secondary_tags,
+        "source_url": args.source_url,
+        "confidence": 1.0,
+        "strength": 5.0,
+        "rationale": f"cli add-raw by {provenance}",
+        "run_id": f"cli:{provenance}",
+    }
+
+    result = api_post(cfg, "/ingest/classified", payload)
+    category = result.get("primary_tag", primary_tag).split(":", 1)[0]
+    if result.get("written"):
+        print(f"written: {result['note_id']}  category={category}")
+    else:
+        print(f"skipped (already exists): {result['note_id']}  reason={result.get('skipped_reason')}")
+    print(f"  -> vault read {result['note_id']} --category {category}")
+
+
+def cmd_search(args, cfg):
+    sid = _resolve_session_id_optional(args)
+    caller = _provenance(args)
+    payload = {
+        "query": args.query,
+        "limit": args.limit,
+        "session_id": sid,
+        "caller_source": caller,
+    }
+    if getattr(args, "no_strict", False):
+        payload["strict_match"] = False
+    try:
+        v2 = api_post(cfg, "/search/v2", payload)
+        results = v2.get("results", []) if isinstance(v2, dict) else v2
+        no_match_reason = v2.get("no_match_reason") if isinstance(v2, dict) else None
+    except VaultError as exc:
+        if exc.status_code not in (404, 405):
+            raise
+        results = api_post(cfg, "/search/", {"query": args.query, "limit": args.limit})
+        no_match_reason = None
+    if getattr(args, "json", False):
+        print(json.dumps({"results": results, "no_match_reason": no_match_reason}))
+        return
+    if not results:
+        suffix = f" ({no_match_reason})" if no_match_reason else ""
+        print(f"No match for: {args.query}{suffix}")
+        return
+    for r in results:
+        flags = []
+        if r.get("refresh_required"):
+            flags.append("REFRESH_REQUIRED")
+        elif r.get("freshness_band") and r["freshness_band"] != "fresh":
+            flags.append(r["freshness_band"])
+        badge = f"\t[{','.join(flags)}]" if flags else ""
+        print(f"{r['title']}\t{r['score']:.3f}\t{r['note_id']}{badge}")
+
+
+def _resolve_session_id_optional(args) -> str | None:
+    explicit = getattr(args, "session", None)
+    if explicit:
+        return explicit
+    env_sid = os.environ.get("VAULT_SESSION_ID")
+    if env_sid:
+        return env_sid
+    try:
+        cache_path = _state_path(_provenance(args))
+        if os.path.exists(cache_path):
+            with open(cache_path, encoding="utf-8") as f:
+                data = json.load(f)
+            return data.get("session_id")
+    except Exception:
+        return None
+    return None
+
+
+def cmd_outcome_report(args, cfg):
+    payload = {
+        "item_type": args.type,
+        "item_id": args.item_id,
+        "helped": bool(args.helped),
+        "agent_id": _provenance(args),
+        "session_id": _resolve_session_id_optional(args),
+        "tokens_saved_est": args.tokens_saved,
+    }
+    if args.reason:
+        payload["reason"] = args.reason
+    if args.recall_event_id is not None:
+        payload["recall_event_id"] = args.recall_event_id
+    res = api_post(cfg, "/outcomes/report", payload, idempotent=False)
+    print(json.dumps(res, indent=2))
+
+
+def cmd_ledger_session(args, cfg):
+    sid = _resolve_session_id_optional(args)
+    if not sid:
+        raise VaultError("No session id provided or cached (pass --session)")
+    res = api_get(cfg, f"/ledger/session/{quote(sid, safe='')}")
+    print(json.dumps(res, indent=2))
+
+
+def cmd_ledger_roi(args, cfg):
+    res = api_get(cfg, "/ledger/roi", {"days": args.days})
+    print(json.dumps(res, indent=2))
+
+
+def cmd_freshness_confirm(args, cfg):
+    payload = {}
+    if args.valid_until:
+        payload["valid_until"] = args.valid_until
+    if args.stale_after_days is not None:
+        payload["stale_after_days"] = args.stale_after_days
+    res = api_post(cfg, f"/freshness/confirm/{quote(args.note_id, safe='')}", payload)
+    print(json.dumps(res, indent=2))
+
+
+def cmd_freshness_queue(args, cfg):
+    res = api_get(cfg, "/freshness/refresh-queue", {"limit": args.limit})
+    print(json.dumps(res, indent=2))
+
+
+def cmd_playbook_match(args, cfg):
+    files = [f.strip() for f in (args.files or "").split(",") if f.strip()]
+    payload = {
+        "query": args.query,
+        "files": files,
+        "session_id": _resolve_session_id_optional(args),
+        "caller_source": _provenance(args),
+        "include_drafts": bool(args.include_drafts),
+        "limit": args.limit,
+    }
+    if args.error_text:
+        payload["error_text"] = args.error_text
+    res = api_post(cfg, "/playbooks/match", payload)
+    print(json.dumps(res, indent=2))
+
+
+def cmd_playbook_tree(args, cfg):
+    res = api_get(cfg, "/playbooks/tree")
+    print(json.dumps(res, indent=2))
+
+
+def cmd_playbook_smoke_test(args, cfg):
+    changed = [p.strip() for p in (args.changed_paths or "").split(",") if p.strip()]
+    payload = {"changed_paths": changed} if changed else {}
+    res = api_post(cfg, f"/playbooks/{quote(args.slug, safe='')}/smoke-test", payload)
+    print(json.dumps(res, indent=2))
+
+
+def _find_in_category(cfg, category: str, note_id: str):
+    """Binary search /memory/notes-by-category (ORDER BY id) for note_id.
+
+    Older-server fallback: notes-by-category orders by id and supports offset/limit,
+    so this does O(log n) requests instead of a full category scan.
+    """
+    first = api_get(cfg, "/memory/notes-by-category", {"category": category, "limit": 1, "offset": 0})
+    total = first.get("total", 0)
+    if total == 0:
+        return None
+
+    lo, hi = 0, total - 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        page = api_get(
+            cfg,
+            "/memory/notes-by-category",
+            {"category": category, "limit": 1, "offset": mid, "include_body": True},
+        )
+        notes = page.get("notes", [])
+        if not notes:
+            break
+        cur = notes[0]
+        if cur["id"] == note_id:
+            return cur
+        if cur["id"] < note_id:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return None
+
+
+def cmd_read(args, cfg):
+    try:
+        note = api_get(cfg, f"/notes/{quote(args.note_id, safe='')}")
+    except VaultError as exc:
+        if exc.status_code not in (404, 405):
+            raise
+        categories = [args.category] if args.category else FALLBACK_CATEGORIES
+        note = None
+        for cat in categories:
+            note = _find_in_category(cfg, cat, args.note_id)
+            if note:
+                break
+        if not note:
+            raise VaultError(
+                f"Note '{args.note_id}' not found via /notes or legacy categories: "
+                f"{', '.join(categories)}. For older servers, pass --category explicitly."
+            ) from None
+    print(f"## {note['title']}")
+    print(f"id: {note['id']}  category: {note['category']}  strength: {note.get('strength')}")
+    tags = note.get("tags")
+    if isinstance(tags, str):
+        try:
+            tags = json.loads(tags)
+        except json.JSONDecodeError:
+            pass
+    print(f"tags: {tags}")
+    print()
+    print(note.get("body", ""))
+
+
+# ---------------------------------------------------------------------------
+# Sessions
+# ---------------------------------------------------------------------------
+
+
+def _provenance_or_none(args=None) -> str | None:
+    explicit = getattr(args, "provenance", None) if args is not None else None
+    return explicit or os.environ.get("VAULT_PROVENANCE") or None
+
+
+def _provenance(args=None) -> str:
+    return _provenance_or_none(args) or "cli"
+
+
+def _slugify(raw: str) -> str:
+    return "".join(c if c.isalnum() else "-" for c in raw.lower()).strip("-")
+
+
+def _is_address_like(raw: str) -> bool:
+    """True for IP literals, which must never become a machine tag --
+    $VAULT_MACHINE included, or "192.168.1.93" slugs to "192-168-1-93"."""
+    candidate = raw.strip()
+    if candidate.startswith("["):  # bracketed IPv6, optionally "[fe80::1]:443"
+        candidate = candidate[1:].split("]")[0]
+    elif candidate.count(":") == 1:  # "host:port" / "10.0.0.1:443"
+        candidate = candidate.split(":")[0]
+    candidate = candidate.split("%")[0]  # zone id
+
+    for family in (socket.AF_INET, socket.AF_INET6):
+        try:
+            socket.inet_pton(family, candidate)
+            return True
+        except (OSError, ValueError):
+            continue
+    # inet_aton also accepts the shorthand forms ("0x7f000001", "10.1", "127.1").
+    try:
+        socket.inet_aton(candidate)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _machine_slug(cfg: dict | None = None) -> str | None:
+    """Short machine name for the session source, or None if we can't trust one.
+
+    $VAULT_MACHINE is authoritative -- fleet names ("laptop", "workstation",
+    "server") are conventions no syscall knows. The fallbacks are deliberately
+    fussy: a DHCP hostname like "192.0.2.93" naively split on "." yields "192".
+    A wrong machine tag is worse than none, so anything IP-shaped is rejected
+    and we return None, which drops the suffix instead of inventing one.
+    """
+    explicit = ""
+    for candidate in (os.environ.get("VAULT_MACHINE"), (cfg or {}).get("machine")):
+        if candidate and candidate.strip():
+            explicit = candidate.strip()
+            break
+
+    if explicit:
+        # Reject anything that is not a bare name. A trailing comment
+        # ("laptop # stale note") would otherwise slug to
+        # "laptop---stale-note" -- plausible-looking and wrong.
+        if not _MACHINE_NAME_RE.match(explicit):
+            raise VaultError(
+                f"machine name {explicit!r} is not a bare name (allowed: letters, digits, "
+                "'.', '_', '-'). Inline comments are not stripped from this config file. "
+                f"Set VAULT_MACHINE to a machine name like 'laptop' in the environment or in "
+                f"{SECRETS_PATH}, or remove it to auto-detect."
+            )
+        if _is_address_like(explicit) or not _slugify(explicit):
+            raise VaultError(
+                f"machine name {explicit!r} is not usable "
+                "(IP literals are rejected -- they would tag every session with an address). "
+                f"Set VAULT_MACHINE to a machine name like 'laptop' in the environment or in "
+                f"{SECRETS_PATH}, or remove it to auto-detect."
+            )
+        return _slugify(explicit)
+
+    candidates = [socket.gethostname()]
+    if sys.platform == "darwin":
+        try:
+            import subprocess
+
+            candidates.append(
+                subprocess.run(
+                    ["scutil", "--get", "LocalHostName"],
+                    capture_output=True, text=True, timeout=2,
+                ).stdout.strip()
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    for raw in candidates:
+        if not raw:
+            continue
+        if _is_address_like(raw):
+            continue
+        head = raw.split(".")[0]
+        # Reject numeric-leading names: "192.0.2.93" -> "192".
+        if not any(c.isalpha() for c in head):
+            continue
+        slug = _slugify(head)
+        if slug:
+            return slug
+    return None
+
+
+def _session_source(args, cfg: dict | None = None) -> str:
+    """Resolve the `source` recorded on the session row.
+
+    The brain derives note AUTHORSHIP from this string (_SOURCE_AUTHOR_MAP in
+    brain/api/sessions.py maps "cli" -> claude-code). So a non-Claude agent must
+    never fall through to "cli" -- it would file its writes under Claude. When
+    VAULT_PROVENANCE is set we build "<provenance>-<machine>" (e.g.
+    "codex-laptop"); only an unset provenance keeps "cli".
+    """
+    if getattr(args, "source", None):
+        return args.source
+    env_source = os.environ.get("VAULT_SESSION_SOURCE")
+    if env_source:
+        return env_source
+    # --provenance counts here too: `session start --provenance codex` with no
+    # env set must NOT fall through to "cli" (= claude-code server-side) while
+    # caching under the codex slot.
+    provenance = _provenance_or_none(args)
+    if provenance:
+        machine = _machine_slug(cfg)
+        return f"{provenance}-{machine}" if machine else provenance
+    return "cli"
+
+
+def _state_path(provenance: str) -> str:
+    # The slug is lossy ("codex/foo", "codex.foo" and "codex foo" all collapse to
+    # "codex-foo"), so a short digest of the RAW string keeps distinct
+    # provenances in distinct slots instead of silently sharing one.
+    digest = hashlib.sha256(provenance.encode()).hexdigest()[:8]
+    return os.path.join(SESSION_STATE_DIR, f"session-{_slugify(provenance) or 'cli'}-{digest}.json")
+
+
+def _read_state(path: str) -> dict:
+    """Absent or unparseable state reads as {}. A genuine I/O failure does NOT:
+    reporting "no active session" when the file is really there but unreadable
+    would send the caller off to open a duplicate session."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (json.JSONDecodeError, ValueError, UnicodeDecodeError):
+        return {}  # corrupt/foreign content -- recoverable, start fresh
+    except OSError as e:
+        raise VaultError(f"Cannot read session state at {path}: {e}") from None
+
+
+def _save_session(provenance: str, session_id: str, source: str) -> str:
+    path = _state_path(provenance)
+    os.makedirs(SESSION_STATE_DIR, mode=0o700, exist_ok=True)
+    # exist_ok skips the mode on a pre-existing dir; session ids are bearer-ish,
+    # so tighten it regardless of what created it or the caller's umask.
+    try:
+        os.chmod(SESSION_STATE_DIR, 0o700)
+    except OSError:
+        pass
+
+    payload = {
+        "session_id": session_id,
+        "source": source,
+        "started_at": datetime.now(timezone.utc).isoformat(),
+    }
+    tmp = f"{path}.tmp.{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(payload, f)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return path
+
+
+def _resolve_session_id(args) -> str:
+    """--session > $VAULT_SESSION_ID > the provenance's state file."""
+    explicit = getattr(args, "session", None)
+    if explicit:
+        return explicit
+    env_id = os.environ.get("VAULT_SESSION_ID")
+    if env_id:
+        return env_id
+
+    provenance = _provenance(args)
+    session_id = _read_state(_state_path(provenance)).get("session_id")
+    if session_id:
+        return session_id
+    raise VaultError(
+        f"No active session for provenance '{provenance}'. Run `vault session start` first, "
+        "or pass --session ID (or set VAULT_SESSION_ID)."
+    )
+
+
+def _validate_capture_status(result, expected_session_id: str) -> dict:
+    """Return the bounded wire payload or fail closed without echoing server data."""
+    if not isinstance(result, dict) or set(result) != _CAPTURE_STATUS_KEYS:
+        raise VaultError(_CAPTURE_STATUS_INVALID_DETAIL)
+    if result.get("schema_version") != CAPTURE_STATUS_SCHEMA_VERSION:
+        raise VaultError(_CAPTURE_STATUS_INVALID_DETAIL)
+    if result.get("session_id") != expected_session_id:
+        raise VaultError(_CAPTURE_STATUS_INVALID_DETAIL)
+    if result.get("lifecycle_status") not in {"open", "closed"}:
+        raise VaultError(_CAPTURE_STATUS_INVALID_DETAIL)
+
+    insight_count = result.get("insight_count")
+    artifact_count = result.get("artifact_count")
+    capture_count = result.get("capture_count")
+    counts = (insight_count, artifact_count, capture_count)
+    if any(type(value) is not int or value < 0 for value in counts):
+        raise VaultError(_CAPTURE_STATUS_INVALID_DETAIL)
+    if capture_count != insight_count + artifact_count:
+        raise VaultError(_CAPTURE_STATUS_INVALID_DETAIL)
+
+    capture_ready = result.get("capture_ready")
+    if type(capture_ready) is not bool or capture_ready is not (capture_count > 0):
+        raise VaultError(_CAPTURE_STATUS_INVALID_DETAIL)
+
+    # Rebuild in canonical order so only the whitelisted fields can be printed.
+    return {
+        "schema_version": CAPTURE_STATUS_SCHEMA_VERSION,
+        "session_id": expected_session_id,
+        "lifecycle_status": result["lifecycle_status"],
+        "insight_count": insight_count,
+        "artifact_count": artifact_count,
+        "capture_count": capture_count,
+        "capture_ready": capture_ready,
+    }
+
+
+def cmd_session_start(args, cfg):
+    source = _session_source(args, cfg)
+    provenance = _provenance(args)
+
+    previous = _read_state(_state_path(provenance)).get("session_id")
+
+    result = api_post(cfg, "/sessions/start", {"source": source}, idempotent=False)
+    session_id = result.get("session_id")
+    if not session_id:
+        raise VaultError(f"/sessions/start returned no session_id: {json.dumps(result)[:300]}")
+
+    # Print BEFORE caching: the session exists server-side the moment the POST
+    # returns, so a failure to write the cache must not lose the id.
+    print(f"session_id: {session_id}  source={source}")
+
+    try:
+        path = _save_session(provenance, session_id, source)
+        print(f"  -> cached at {path} (override with --session or $VAULT_SESSION_ID)")
+        # Warn only AFTER the write landed -- if the save had failed, the old id
+        # would still be cached and "it is now unreachable" would be a lie.
+        if previous and previous != session_id:
+            print(
+                f"  ! provenance '{provenance}' still had an unclosed session ({previous}); "
+                "it is no longer reachable via the cache.\n"
+                f"  ! Concurrent runs of the same agent share this slot and can displace each "
+                f"other silently -- give each run its own --session, or export "
+                f"VAULT_SESSION_ID={session_id}.",
+                file=sys.stderr,
+            )
+    except (OSError, VaultError) as e:
+        print(
+            f"  ! could not cache the session id ({e}); pass --session {session_id} "
+            f"or export VAULT_SESSION_ID={session_id} for the rest of this run.",
+            file=sys.stderr,
+        )
+
+    if args.context:
+        # The personality / working-memory payload the MCP session_start returns.
+        print()
+        print(json.dumps({k: v for k, v in result.items() if k != "session_id"}, indent=2))
+
+
+def cmd_session_insight(args, cfg):
+    content = args.content
+    if content == "-":
+        content = sys.stdin.read()
+    if not content.strip():
+        raise VaultError("insight content is empty (pass text, or '-' to read stdin)")
+
+    session_id = _resolve_session_id(args)
+    tags = [t.strip() for t in (args.tags.split(",") if args.tags else []) if t.strip()]
+    body = {"content": content, "tags": tags}
+    for attr, key in (
+        ("title", "title"),
+        ("kind", "kind"),
+        ("scope", "scope"),
+        ("source_url", "source_url"),
+        ("valid_until", "valid_until"),
+        ("resolves", "resolves_note_id"),
+        ("supersedes", "supersedes_note_id"),
+        ("contradicts", "contradicts_note_id"),
+    ):
+        value = getattr(args, attr, None)
+        if value is not None:
+            body[key] = value
+    applies_to = getattr(args, "applies_to", None)
+    if applies_to is not None:
+        body["applies_to_ids"] = [
+            t.strip() for t in applies_to.split(",") if t.strip()
+        ]
+    result = api_post(
+        cfg, f"/sessions/{session_id}/insight", body, idempotent=False
+    )
+    print(f"insight: artifact_id={result.get('artifact_id')}  status={result.get('status')}")
+
+
+def cmd_config_state(args, cfg):
+    """GET /agent-config/state — synced agent-config manifest (compact)."""
+    result = api_get(cfg, "/agent-config/state")
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_config_behavior(args, cfg):
+    """GET /agent-config/behavior — hard rules, policies, recommended skills."""
+    params = {"task": args.task, "limit": args.limit}
+    if args.scope is not None:
+        params["scope"] = args.scope
+    result = api_get(cfg, "/agent-config/behavior", params=params)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_skills(args, cfg):
+    """GET /agent-config/skills — find skills without loading bodies."""
+    params = {"query": args.query, "limit": args.limit}
+    if args.problem is not None:
+        params["problem_note_id"] = args.problem
+    result = api_get(cfg, "/agent-config/skills", params=params)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_session_artifact(args, cfg):
+    content = args.content
+    if content == "-":
+        content = sys.stdin.read()
+    if not content.strip():
+        raise VaultError("artifact content is empty (pass text, or '-' to read stdin)")
+
+    metadata = {}
+    if args.metadata:
+        try:
+            metadata = json.loads(args.metadata)
+        except json.JSONDecodeError as e:
+            raise VaultError(f"--metadata must be a JSON object: {e}") from None
+        if not isinstance(metadata, dict):
+            raise VaultError("--metadata must be a JSON object")
+
+    session_id = _resolve_session_id(args)
+    result = api_post(
+        cfg,
+        f"/sessions/{session_id}/artifact",
+        {
+            "type": args.type,
+            "content": content,
+            "source_url": args.source_url,
+            "metadata": metadata,
+        },
+        idempotent=False,
+    )
+    print(f"artifact: artifact_id={result.get('artifact_id')}  status={result.get('status')}")
+
+
+def cmd_session_capture_status(args, cfg):
+    """GET content-free capture-status.v1 for the resolved session."""
+    session_id = _resolve_session_id(args)
+    if not isinstance(session_id, str):
+        raise VaultError(_CAPTURE_STATUS_INVALID_DETAIL)
+    encoded_session_id = quote(session_id, safe="")
+    try:
+        result = api_get(cfg, f"/sessions/{encoded_session_id}/capture-status")
+    except (VaultError, json.JSONDecodeError, UnicodeDecodeError):
+        # This command is a content-free completion gate. Transport diagnostics
+        # may contain hostile response bodies/reasons, so never relay them.
+        raise VaultError(_CAPTURE_STATUS_INVALID_DETAIL) from None
+    payload = _validate_capture_status(result, session_id)
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+
+
+def cmd_session_end(args, cfg):
+    session_id = _resolve_session_id(args)
+    topics = [t.strip() for t in (args.topics.split(",") if args.topics else []) if t.strip()]
+    result = api_post(
+        cfg,
+        f"/sessions/{session_id}/end",
+        {"summary": args.summary, "topics": topics},
+        idempotent=False,
+    )
+    print(f"session {result.get('session_id', session_id)}: {result.get('status')}")
+
+    # Only clear the cache slot we actually closed -- an explicit --session or
+    # $VAULT_SESSION_ID may point somewhere else entirely.
+    path = _state_path(_provenance(args))
+    if _read_state(path).get("session_id") == session_id:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def cmd_continuation_status(args, cfg):
+    """GET /sessions/continuation/status — counts/health only."""
+    source = _session_source(args, cfg)
+    result = api_get(
+        cfg,
+        "/sessions/continuation/status",
+        params={"caller_source": source},
+    )
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_continuation_query(args, cfg):
+    """POST /sessions/continuation/query — newest closed sessions (limit 1..8)."""
+    source = _session_source(args, cfg)
+    limit = args.limit
+    if limit < 1 or limit > 8:
+        raise VaultError("--limit must be between 1 and 8")
+    body = {
+        "schema_version": "continuation.v1",
+        "caller_source": source,
+        "limit": limit,
+    }
+    result = api_post(cfg, "/sessions/continuation/query", body=body, idempotent=True)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_session_show(args, cfg):
+    provenance = _provenance(args)
+    try:
+        session_id = _resolve_session_id(args)
+    except VaultError as e:
+        print(f"vault: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(f"session_id: {session_id}  provenance={provenance}")
+    detail = api_get(cfg, f"/sessions/{session_id}")
+    print(json.dumps(detail, indent=2))
+
+
+def cmd_init(args, _cfg):
+    """Create or update ~/.config/neural-vault/config.env interactively or via flags."""
+    url = (args.url or "").strip()
+    token = (args.token or os.environ.get("NEURAL_VAULT_API_TOKEN") or "").strip()
+    machine = (args.machine or "").strip()
+    if not args.non_interactive:
+        default_url = url or BASE_URL
+        entered_url = input(f"Neural Vault URL [{default_url}]: ").strip()
+        url = entered_url or default_url
+        if not token:
+            import getpass
+            token = getpass.getpass("API token (leave blank only for unauthenticated local dev): ").strip()
+        if not machine:
+            detected = _machine_slug() or "workstation"
+            entered_machine = input(f"Machine label [{detected}]: ").strip()
+            machine = entered_machine or detected
+    else:
+        url = url or BASE_URL
+        machine = machine or (_machine_slug() or "workstation")
+
+    cfg_dir = os.path.dirname(SECRETS_PATH)
+    if cfg_dir:
+        os.makedirs(cfg_dir, mode=0o700, exist_ok=True)
+    lines = [
+        f"NEURAL_VAULT_URL={url}",
+        f"NEURAL_VAULT_API_TOKEN={token}",
+        f"VAULT_MACHINE={machine}",
+    ]
+    with open(SECRETS_PATH, "w", encoding="utf-8",
+              opener=lambda name, flags: os.open(name, flags, 0o600)) as f:
+        f.write("\n".join(lines) + "\n")
+    try:
+        os.chmod(SECRETS_PATH, 0o600)
+    except OSError:
+        pass
+    print(f"Wrote {SECRETS_PATH}")
+    print(f"  url:     {url}")
+    print(f"  machine: {machine}")
+    print(f"  token:   {'(set)' if token else '(empty - local dev)'}")
+    print("Next: run `vault doctor` to verify end-to-end connectivity.")
+    if not args.non_interactive and sys.stdin.isatty() and _has_router():
+        from vault_agents.cli import offer
+        offer()
+
+
+def cmd_doctor(args, cfg):
+    """Run end-to-end health, discovery, auth, search latency, and agent checks."""
+    base = cfg["base_url"].rstrip("/")
+    token = cfg.get("token") or ""
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    checks: list[tuple[str, bool, str]] = []
+
+    def probe(name: str, method: str, path: str, payload: dict | None = None, use_auth: bool = True):
+        req_headers = dict(headers) if use_auth else {"Accept": "application/json"}
+        data = None
+        if payload is not None:
+            data = json.dumps(payload).encode("utf-8")
+            req_headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(base + path, data=data, headers=req_headers, method=method)
+        t0 = time.monotonic()
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
+                ms = (time.monotonic() - t0) * 1000.0
+                body = json.loads(resp.read().decode("utf-8"))
+                return True, resp.status, ms, body
+        except urllib.error.HTTPError as e:
+            ms = (time.monotonic() - t0) * 1000.0
+            return False, e.code, ms, e.reason
+        except Exception as e:
+            ms = (time.monotonic() - t0) * 1000.0
+            return False, 0, ms, str(e)
+
+    checks.append(("Config file", os.path.exists(SECRETS_PATH) or bool(token), f"{SECRETS_PATH} -> {base}"))
+
+    ok, code, ms, data = probe("Health", "GET", "/health", use_auth=False)
+    if ok and isinstance(data, dict):
+        checks.append(("Brain /health", True, f"status={data.get('status')} notes={data.get('notes')} ingest={data.get('ingest')} ({ms:.0f}ms)"))
+    else:
+        checks.append(("Brain /health", False, f"HTTP {code}: {data}"))
+
+    ok_d, code_d, ms_d, data_d = probe("Discovery", "GET", "/.well-known/mcp.json")
+    if ok_d and isinstance(data_d, dict):
+        checks.append(("MCP discovery", True, f"endpoint={data_d.get('endpoint')} ({ms_d:.0f}ms)"))
+    else:
+        checks.append(("MCP discovery", False, f"HTTP {code_d}: {data_d}"))
+
+    ok_r, code_r, ms_r, data_r = probe("Review API", "GET", "/review/queue?limit=1", use_auth=True)
+    if ok_r and isinstance(data_r, dict):
+        counts = data_r.get("counts") or {}
+        checks.append(("Auth & review API", True, f"mode={data_r.get('approval_mode')} pending={counts.get('pending', 0)} approved={counts.get('approved', 0)} ({ms_r:.0f}ms)"))
+    else:
+        checks.append(("Auth & review API", False, f"HTTP {code_r} (check NEURAL_VAULT_API_TOKEN)"))
+
+    ok_s, code_s, ms_s, data_s = probe("Search v2", "POST", "/search/v2", payload={"query": "vault health", "limit": 1}, use_auth=True)
+    if ok_s and isinstance(data_s, dict):
+        checks.append(("Hybrid search", True, f"results={len(data_s.get('results') or [])} ({ms_s:.0f}ms)"))
+    else:
+        checks.append(("Hybrid search", False, f"HTTP {code_s}: {data_s}"))
+
+    agent_files = [
+        ("Claude Code", os.path.expanduser("~/.claude.json")),
+        ("Codex CLI", os.path.expanduser("~/.codex/config.toml")),
+        ("Cursor", os.path.expanduser("~/.cursor/mcp.json")),
+        ("Gemini CLI", os.path.expanduser("~/.gemini/settings.json")),
+    ]
+    detected = [name for name, p in agent_files if os.path.exists(p)]
+
+    all_ok = all(ok for _, ok, _ in checks)
+    if getattr(args, "json", False):
+        print(json.dumps({
+            "ok": all_ok,
+            "base_url": base,
+            "checks": [{"name": n, "ok": o, "detail": d} for n, o, d in checks],
+            "detected_agents": detected,
+        }, indent=2))
+    else:
+        print(f"Neural Vault Doctor ({base})")
+        for name, passed, detail in checks:
+            tag = "PASS" if passed else "FAIL"
+            print(f"  [{tag}] {name:18s} {detail}")
+        print(f"  [INFO] Detected agents:   {', '.join(detected) if detected else 'none detected'}")
+        if not all_ok:
+            print("\nFix hint: run `sh selfhost/setup.sh` (or `selfhost\\setup.ps1`) or `vault init`.")
+    if not all_ok:
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+
+def _has_router():
+    directory = os.path.dirname(os.path.realpath(__file__))
+    if not os.path.isdir(os.path.join(directory, "vault_agents")):
+        return False
+    if directory not in sys.path:
+        sys.path.insert(0, directory)
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="vault", description="Neural Vault CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_health = sub.add_parser("health", help="Show /health + vault_health summary")
+    p_health.set_defaults(func=cmd_health)
+
+    p_add = sub.add_parser("add-raw", help="Add a note to the vault")
+    p_add.add_argument("--title", required=True)
+    p_add.add_argument("--body", required=True, help="Note body, or '-' to read from stdin")
+    p_add.add_argument("--source-url")
+    p_add.add_argument("--valid-until", help="YYYY-MM-DD; perishable-knowledge expiry (embedded as tag+body, no server column yet)")
+    p_add.add_argument("--tags", help="Comma-separated tags; one may be 'axis:value' to set primary_tag")
+    p_add.add_argument("--provenance", help="Defaults to $VAULT_PROVENANCE or 'cli'")
+    p_add.set_defaults(func=cmd_add_raw)
+
+    p_search = sub.add_parser("search", help="Search the vault")
+    p_search.add_argument("query")
+    p_search.add_argument("--limit", type=int, default=5)
+    p_search.add_argument("--json", action="store_true", help="Emit machine-readable search results")
+    p_search.add_argument("--no-strict", action="store_true", help="Disable absolute no-match threshold")
+    p_search.add_argument("--session", help="Session id for recall attribution")
+    p_search.add_argument("--provenance", help="Defaults to $VAULT_PROVENANCE or 'cli'")
+    p_search.set_defaults(func=cmd_search)
+
+    p_read = sub.add_parser("read", help="Read a note by id")
+    p_read.add_argument("note_id")
+    p_read.add_argument("--category", help="Category to search in the legacy fallback (HTTP 404/405 only)")
+    p_read.set_defaults(func=cmd_read)
+
+    p_session = sub.add_parser(
+        "session", help="Register/close a session (mirrors the MCP session_* tools)"
+    )
+    ses = p_session.add_subparsers(dest="session_command", required=True)
+
+    def _session_common(p, with_session_flag=True):
+        if with_session_flag:
+            p.add_argument("--session", help="Session id; defaults to $VAULT_SESSION_ID or the cached one")
+        p.add_argument("--provenance", help="Selects the cache slot; defaults to $VAULT_PROVENANCE or 'cli'")
+
+    s_start = ses.add_parser("start", help="Register a session; REQUIRED before insight/artifact/end")
+    s_start.add_argument(
+        "--source",
+        help="Session source recorded by the brain; defaults to '<provenance>-<machine>' "
+        "(or 'cli' when VAULT_PROVENANCE is unset). Drives note authorship.",
+    )
+    s_start.add_argument(
+        "--context", action="store_true", help="Also print the personality/working-memory payload"
+    )
+    _session_common(s_start, with_session_flag=False)
+    s_start.set_defaults(func=cmd_session_start)
+
+    s_insight = ses.add_parser("insight", help="Capture a discovery/decision/fix (priority ingest)")
+    s_insight.add_argument("content", help="Insight text, or '-' to read from stdin")
+    s_insight.add_argument("--tags", help="Comma-separated tags")
+    s_insight.add_argument("--title", help="Structured note title override")
+    s_insight.add_argument("--kind", help="Structured note kind (solution|decision|preference|lesson|skill|procedure|...)")
+    s_insight.add_argument("--scope", help="Structured note scope")
+    s_insight.add_argument("--source-url", help="Claim source URL (source_url)")
+    s_insight.add_argument("--valid-until", help="Expiry date YYYY-MM-DD (valid_until)")
+    s_insight.add_argument("--resolves", help="Note id this insight resolves (resolves_note_id)")
+    s_insight.add_argument("--supersedes", help="Note id this insight supersedes (supersedes_note_id)")
+    s_insight.add_argument("--contradicts", help="Note id this insight contradicts (contradicts_note_id)")
+    s_insight.add_argument("--applies-to", help="Comma-separated note ids this insight applies to (applies_to_ids)")
+    _session_common(s_insight)
+    s_insight.set_defaults(func=cmd_session_insight)
+
+    s_artifact = ses.add_parser("artifact", help="Capture a URL/document/image/code snippet")
+    s_artifact.add_argument("content", help="Artifact content, or '-' to read from stdin")
+    s_artifact.add_argument(
+        "--type", default="url", help="url|document|image|code|transcript (default: url)"
+    )
+    s_artifact.add_argument("--source-url")
+    s_artifact.add_argument("--metadata", help="JSON object of extra metadata")
+    _session_common(s_artifact)
+    s_artifact.set_defaults(func=cmd_session_artifact)
+
+    s_capture_status = ses.add_parser(
+        "capture-status",
+        help="Semantic capture counts/readiness only; never raw session details",
+    )
+    _session_common(s_capture_status)
+    s_capture_status.set_defaults(func=cmd_session_capture_status)
+
+    s_end = ses.add_parser("end", help="Close the session with a summary + topics")
+    s_end.add_argument("--summary")
+    s_end.add_argument("--topics", help="Comma-separated topics")
+    _session_common(s_end)
+    s_end.set_defaults(func=cmd_session_end)
+
+    s_show = ses.add_parser("show", help="Show the currently cached session")
+    _session_common(s_show)
+    s_show.set_defaults(func=cmd_session_show)
+
+    p_cont = sub.add_parser(
+        "continuation",
+        help="Bounded continuation.v1 status/query over curated closed sessions",
+    )
+    cont = p_cont.add_subparsers(dest="continuation_command", required=True)
+
+    c_status = cont.add_parser(
+        "status",
+        help="Continuation health (counts/warnings only; never summaries)",
+    )
+    c_status.add_argument(
+        "--source",
+        help="caller_source override; defaults to '<provenance>-<machine>' resolution",
+    )
+    c_status.add_argument(
+        "--provenance",
+        help="Selects provenance for source resolution; defaults to $VAULT_PROVENANCE or 'cli'",
+    )
+    c_status.set_defaults(func=cmd_continuation_status)
+
+    c_query = cont.add_parser(
+        "query",
+        help="Newest closed sessions (limit 1..8); curated summaries only",
+    )
+    c_query.add_argument(
+        "--limit",
+        type=int,
+        default=5,
+        help="Max closed sessions to return (1..8, default 5)",
+    )
+    c_query.add_argument(
+        "--source",
+        help="caller_source override; defaults to '<provenance>-<machine>' resolution",
+    )
+    c_query.add_argument(
+        "--provenance",
+        help="Selects provenance for source resolution; defaults to $VAULT_PROVENANCE or 'cli'",
+    )
+    c_query.set_defaults(func=cmd_continuation_query)
+
+    p_outcome = sub.add_parser("outcome", help="Closed-loop outcome reporting")
+    out_sub = p_outcome.add_subparsers(dest="outcome_command", required=True)
+    o_rep = out_sub.add_parser("report", help="Report whether a recalled item helped or hurt")
+    o_rep.add_argument("item_id")
+    o_grp = o_rep.add_mutually_exclusive_group(required=True)
+    o_grp.add_argument("--helped", action="store_true")
+    o_grp.add_argument("--hurt", dest="helped", action="store_false")
+    o_rep.add_argument("--type", default="note", choices=["note", "lesson", "playbook", "toolbox"])
+    o_rep.add_argument("--reason")
+    o_rep.add_argument("--tokens-saved", type=int, default=0)
+    o_rep.add_argument("--recall-event-id", type=int)
+    _session_common(o_rep)
+    o_rep.set_defaults(func=cmd_outcome_report)
+
+    p_ledger = sub.add_parser("ledger", help="Inspect recall attribution and ROI metrics")
+    led_sub = p_ledger.add_subparsers(dest="ledger_command", required=True)
+    l_ses = led_sub.add_parser("session", help="Show recall and outcome ledger for a session")
+    _session_common(l_ses)
+    l_ses.set_defaults(func=cmd_ledger_session)
+    l_roi = led_sub.add_parser("roi", help="Show receipt-gated recall ROI over a window")
+    l_roi.add_argument("--days", type=int, default=7)
+    l_roi.set_defaults(func=cmd_ledger_roi)
+
+    p_fresh = sub.add_parser("freshness", help="Manage two-axis note freshness")
+    fr_sub = p_fresh.add_subparsers(dest="freshness_command", required=True)
+    f_conf = fr_sub.add_parser("confirm", help="Confirm a note is still accurate")
+    f_conf.add_argument("note_id")
+    f_conf.add_argument("--valid-until")
+    f_conf.add_argument("--stale-after-days", type=int)
+    f_conf.set_defaults(func=cmd_freshness_confirm)
+    f_q = fr_sub.add_parser("queue", help="List stale or refresh-required notes")
+    f_q.add_argument("--limit", type=int, default=20)
+    f_q.set_defaults(func=cmd_freshness_queue)
+
+    p_pb = sub.add_parser("playbook", help="Structured executable playbooks")
+    pb_sub = p_pb.add_subparsers(dest="playbook_command", required=True)
+    pb_m = pb_sub.add_parser("match", help="Match executable playbooks against a query/files/error")
+    pb_m.add_argument("query")
+    pb_m.add_argument("--files", help="Comma-separated file paths")
+    pb_m.add_argument("--error-text")
+    pb_m.add_argument("--include-drafts", action="store_true")
+    pb_m.add_argument("--limit", type=int, default=3)
+    _session_common(pb_m)
+    pb_m.set_defaults(func=cmd_playbook_match)
+    pb_t = pb_sub.add_parser("tree", help="Show domain-grouped playbook freshness tree")
+    pb_t.set_defaults(func=cmd_playbook_tree)
+    pb_s = pb_sub.add_parser("smoke-test", help="Smoke-test a playbook before use")
+    pb_s.add_argument("slug")
+    pb_s.add_argument("--changed-paths", help="Comma-separated changed paths for drift check")
+    pb_s.set_defaults(func=cmd_playbook_smoke_test)
+
+    p_config = sub.add_parser("config", help="Local model routing and synced agent-config behavior")
+    cfg_sub = p_config.add_subparsers(dest="config_command", required=True)
+    # Keep single-file installs usable for existing server commands.
+    if _has_router():
+        from vault_agents.cli import register
+        register(cfg_sub)
+    cfg_state = cfg_sub.add_parser("state", help="Show synced agent-config manifest and skills catalog")
+    cfg_state.set_defaults(func=cmd_config_state)
+    cfg_behavior = cfg_sub.add_parser("behavior", help="Hard rules, policies, and recommended skills for a task")
+    cfg_behavior.add_argument("task", help="Task text to match behavior against")
+    cfg_behavior.add_argument("--scope", help="Optional scope filter")
+    cfg_behavior.add_argument("--limit", type=int, default=5)
+    cfg_behavior.set_defaults(func=cmd_config_behavior)
+
+    p_skills = sub.add_parser("skills", help="Find agent-config skills for a query or problem note")
+    p_skills.add_argument("query")
+    p_skills.add_argument("--problem", help="Problem/solution note id to find linked skills for")
+    p_skills.add_argument("--limit", type=int, default=5)
+    p_skills.set_defaults(func=cmd_skills)
+
+    p_init = sub.add_parser("init", help="Configure ~/.config/neural-vault/config.env")
+    p_init.add_argument("--url", help="Neural Vault URL (default http://localhost:8100)")
+    p_init.add_argument("--token", help="Bearer API token (optional for local dev)")
+    p_init.add_argument("--machine", help="Short machine label (e.g. laptop)")
+    p_init.add_argument("--non-interactive", action="store_true", help="Do not prompt")
+    p_init.set_defaults(func=cmd_init, _no_config=True)
+
+    p_doc = sub.add_parser("doctor", help="Check vault health, auth, MCP discovery, and search latency")
+    p_doc.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_doc.set_defaults(func=cmd_doctor, _no_token_required=True)
+
+    args = parser.parse_args()
+    try:
+        if getattr(args, "_no_config", False):
+            args.func(args, {})
+        else:
+            cfg = load_config()
+            args.func(args, cfg)
+    except VaultError as e:
+        print(f"vault: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

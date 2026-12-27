@@ -1,0 +1,6 @@
+#!/bin/sh
+# Backwards-compatible entry point for the bundled Vault CLI.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ "${1:-}" = search ]; then shift; fi
+exec python3 "$here/vault" search "$@"

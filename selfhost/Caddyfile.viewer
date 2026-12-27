@@ -1,0 +1,184 @@
+# Neural Vault self-host: HTTPS reverse proxy with browser login + 3D viewer.
+# Used by the "viewer" profile of docker-compose.selfhost.yml:
+#   docker compose --env-file selfhost/.env -f selfhost/docker-compose.selfhost.yml --profile viewer up -d --build
+#
+# Every secret comes from the environment. Do not write secrets in this file.
+#
+#   GET  /health                     open (liveness)
+#   GET  /.well-known/mcp.json       open (read-only MCP discovery)
+#   GET  /login, POST /auth/*        browser login (scrypt + optional TOTP 2FA)
+#   GET  /, /viewer/*                session-gated 3D graph viewer + review proxies
+#   any  /mcp-<path secret>/         MCP, for clients that cannot send headers
+#   any  /mcp  + Bearer token        MCP
+#   any  other path + Bearer token   brain REST API
+
+(viewer_session_auth) {
+	forward_auth brain:8100 {
+		uri /auth/verify
+		copy_headers X-Auth-User
+	}
+}
+
+{$NEURAL_VAULT_DOMAIN} {
+	route {
+		@health path /health
+		handle @health {
+			reverse_proxy brain:8100 {
+				header_up -Cookie
+				header_up -X-Auth-User
+			}
+		}
+
+		@discovery {
+			path /.well-known/mcp.json
+			method GET HEAD
+		}
+		handle @discovery {
+			reverse_proxy brain:8100 {
+				header_up -Cookie
+				header_up -X-Auth-User
+			}
+		}
+
+		handle /auth/verify* {
+			respond "Not Found" 404
+		}
+
+		@login_paths path /login /login/
+		handle @login_paths {
+			request_body {
+				max_size 32KB
+			}
+			reverse_proxy brain:8100
+		}
+
+		handle /auth/* {
+			request_body {
+				max_size 32KB
+			}
+			reverse_proxy brain:8100
+		}
+
+		@root_or_bare path / /viewer
+		handle @root_or_bare {
+			redir * /viewer/ 302
+		}
+
+		# Serve live graph JSON from Brain so fresh self-host installs render
+		# immediately without needing an offline graph-export cron job.
+		handle /viewer/graph.json {
+			route {
+				import viewer_session_auth
+				rewrite * /review/graph
+				reverse_proxy brain:8100 {
+					header_up Authorization "Bearer {$NEURAL_VAULT_API_TOKEN}"
+				}
+			}
+		}
+
+		handle /viewer/* {
+			route {
+				import viewer_session_auth
+				uri strip_prefix /viewer
+				root * /srv/viewer
+				file_server
+			}
+		}
+
+		handle /viewer-search/* {
+			route {
+				import viewer_session_auth
+				uri replace /viewer-search /search
+				reverse_proxy brain:8100 {
+					header_up Authorization "Bearer {$NEURAL_VAULT_API_TOKEN}"
+				}
+			}
+		}
+
+		handle /viewer-note/* {
+			route {
+				import viewer_session_auth
+				@ro method GET HEAD
+				handle @ro {
+					uri replace /viewer-note /notes
+					reverse_proxy brain:8100 {
+						header_up Authorization "Bearer {$NEURAL_VAULT_API_TOKEN}"
+					}
+				}
+				handle {
+					respond "Method Not Allowed" 405
+				}
+			}
+		}
+
+		handle /viewer-patterns/* {
+			route {
+				import viewer_session_auth
+				@ro method GET HEAD
+				handle @ro {
+					uri replace /viewer-patterns /patterns
+					reverse_proxy brain:8100 {
+						header_up Authorization "Bearer {$NEURAL_VAULT_API_TOKEN}"
+					}
+				}
+				handle {
+					respond "Method Not Allowed" 405
+				}
+			}
+		}
+
+		handle /viewer-review/* {
+			route {
+				import viewer_session_auth
+				uri replace /viewer-review /review
+				reverse_proxy brain:8100 {
+					header_up Authorization "Bearer {$NEURAL_VAULT_API_TOKEN}"
+				}
+			}
+		}
+
+		# The secret is part of the URL. Treat this URL like a password.
+		@mcp_secret {
+			expression `{path} == "/mcp-{$NEURAL_VAULT_MCP_PATH_SECRET}" || {path}.startsWith("/mcp-{$NEURAL_VAULT_MCP_PATH_SECRET}/")`
+			path_regexp mcp_sec ^/mcp-[A-Za-z0-9_-]{32,}(/|$)
+		}
+		handle @mcp_secret {
+			rewrite * /
+			reverse_proxy brain:3334 {
+				header_up Accept "application/json, text/event-stream"
+				header_up -Authorization
+				header_up -Cookie
+				header_up -X-Auth-User
+				flush_interval -1
+			}
+		}
+
+		@mcp_bearer {
+			path /mcp /mcp/
+			header Authorization "Bearer {$NEURAL_VAULT_API_TOKEN}"
+		}
+		handle @mcp_bearer {
+			rewrite * /
+			reverse_proxy brain:3334 {
+				header_up Accept "application/json, text/event-stream"
+				header_up -Authorization
+				header_up -Cookie
+				header_up -X-Auth-User
+				flush_interval -1
+			}
+		}
+
+		@api header Authorization "Bearer {$NEURAL_VAULT_API_TOKEN}"
+		handle @api {
+			reverse_proxy brain:8100 {
+				header_up -X-Auth-User
+			}
+		}
+
+		handle {
+			respond "Unauthorized" 401 {
+				close
+			}
+		}
+	}
+}

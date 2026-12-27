@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="586" viewBox="0 0 1080 586" font-family="Arial, Liberation Sans, sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">From a query to relevant memory</title><desc id="desc">Keyword and vector search feed an access and quality filter. Ranking starts with 40 percent query match, 25 percent note strength, 20 percent recency and 15 percent link strength.</desc>
+<defs>
+ <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+  <path d="M24 0H0V24" stroke="#172e45" stroke-width=".65" fill="none"/>
+  <circle cx="1" cy="1" r="1.15" fill="#284662"/>
+ </pattern>
+ <linearGradient id="depth" x2="0" y2="1"><stop stop-color="#0a1728"/><stop offset="1" stop-color="#050c15"/></linearGradient>
+ <linearGradient id="glass" x1="0" x2="1" y2="1"><stop stop-color="#20516a"/><stop offset="1" stop-color="#102b43"/></linearGradient>
+ <marker id="ice" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10 2 5Z" fill="#78ebf8"/></marker>
+ <marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10 2 5Z" fill="#ffcd86"/></marker>
+ <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10 2 5Z" fill="#97adff"/></marker>
+</defs>
+<rect width="1080" height="586" fill="url(#depth)" rx="18"/>
+<rect width="1080" height="586" fill="url(#grid)" opacity=".45" rx="18"/>
+<rect x="1" y="1" width="1078" height="584" rx="17" fill="none" stroke="#243951" stroke-width="1.5"/>
+
+<text x="40" y="46" fill="#78ebf8" font-size="18" font-weight="600" text-anchor="start" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">04   /   RETRIEVAL</text>
+<path d="M330 40H1038" fill="none" stroke="#2b465f" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" />
+<circle cx="1040" cy="40" r="3.4" fill="#78ebf8"/>
+
+<text x="40" y="98" fill="#f0f7ff" font-size="38" font-weight="700" text-anchor="start">How search chooses what to return</text>
+<rect x="40" y="142" width="311" height="122" rx="12" fill="#0d2335" stroke="#2a5368" stroke-width="1.5"/>
+<rect x="40" y="283" width="311" height="122" rx="12" fill="#0d1d34" stroke="#384b73" stroke-width="1.5"/>
+<text x="65" y="174" fill="#78ebf8" font-size="17" font-weight="600" text-anchor="start" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">1A   /   KEYWORDS</text>
+<text x="65" y="211" fill="#f0f7ff" font-size="25" font-weight="700" text-anchor="start">FTS5 + BM25</text>
+<text x="65" y="241" fill="#afc6de" font-size="20" font-weight="400" text-anchor="start">Find exact terms</text>
+<text x="65" y="316" fill="#97adff" font-size="17" font-weight="600" text-anchor="start" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">1B   /   MEANING</text>
+<text x="65" y="353" fill="#f0f7ff" font-size="25" font-weight="700" text-anchor="start">Local embeddings</text>
+<text x="65" y="383" fill="#afc6de" font-size="20" font-weight="400" text-anchor="start">Find related ideas</text>
+<path d="M351 203H374Q390 203 390 219V274" fill="none" stroke="#78ebf8" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+<path d="M351 344H374Q390 344 390 328V274" fill="none" stroke="#97adff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+<path d="M390 274H426" fill="none" stroke="#78ebf8" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" marker-end="url(#ice)"/>
+<circle cx="390" cy="274" r="11" fill="#78ebf822"/>
+<circle cx="390" cy="274" r="5" fill="#78ebf8"/>
+<circle cx="389" cy="273" r="1.6" fill="#f0f7ff"/>
+<rect x="435" y="142" width="305" height="263" rx="12" fill="#0b1b2d" stroke="#2b465f" stroke-width="1.5"/>
+<text x="459" y="174" fill="#78ebf8" font-size="17" font-weight="600" text-anchor="start" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">2   /   FILTER + RANK</text>
+<text x="460" y="213" fill="#f0f7ff" font-size="22" font-weight="700" text-anchor="start">Check access</text>
+<text x="460" y="240" fill="#afc6de" font-size="20" font-weight="400" text-anchor="start">Hide unapproved notes</text>
+<text x="460" y="285" fill="#f0f7ff" font-size="22" font-weight="700" text-anchor="start">Filter weak matches</text>
+<text x="460" y="312" fill="#afc6de" font-size="20" font-weight="400" text-anchor="start">Allow an empty result</text>
+<text x="460" y="357" fill="#f0f7ff" font-size="22" font-weight="700" text-anchor="start">Combine signals</text>
+<text x="460" y="384" fill="#afc6de" font-size="20" font-weight="400" text-anchor="start">Rank by relevance</text>
+<path d="M740 274H785" fill="none" stroke="#ffcd86" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" marker-end="url(#amber)"/>
+<text x="804" y="171" fill="#ffcd86" font-size="17" font-weight="600" text-anchor="start" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">3   /   RESULTS</text>
+<rect x="798" y="191" width="242" height="62" rx="8" fill="#0e2030" stroke="#2b465f" stroke-width="1.5"/>
+<text x="817" y="218" fill="#f0f7ff" font-size="21" font-weight="600" text-anchor="start">Build fix</text>
+<rect x="817" y="232" width="203" height="6" rx="3" fill="#24384b" stroke="none" stroke-width="1.5"/>
+<rect x="817" y="232" width="176" height="6" rx="3" fill="#ffcd86" stroke="none" stroke-width="1.5"/>
+<rect x="798" y="263" width="242" height="62" rx="8" fill="#0e2030" stroke="#2b465f" stroke-width="1.5"/>
+<text x="817" y="290" fill="#f0f7ff" font-size="21" font-weight="600" text-anchor="start">CI setup</text>
+<rect x="817" y="304" width="203" height="6" rx="3" fill="#24384b" stroke="none" stroke-width="1.5"/>
+<rect x="817" y="304" width="136" height="6" rx="3" fill="#97adff" stroke="none" stroke-width="1.5"/>
+<rect x="798" y="335" width="242" height="62" rx="8" fill="#0e2030" stroke="#2b465f" stroke-width="1.5"/>
+<text x="817" y="362" fill="#f0f7ff" font-size="21" font-weight="600" text-anchor="start">Cache logs</text>
+<rect x="817" y="376" width="203" height="6" rx="3" fill="#24384b" stroke="none" stroke-width="1.5"/>
+<rect x="817" y="376" width="89" height="6" rx="3" fill="#97adff" stroke="none" stroke-width="1.5"/>
+<path d="M40 438H1040" fill="none" stroke="#2b465f" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.3" />
+<text x="40" y="479" fill="#f0f7ff" font-size="25" font-weight="700" text-anchor="start">The base score</text>
+<text x="234" y="479" fill="#afc6de" font-size="20" font-weight="400" text-anchor="start">before freshness checks, note type and outcome adjustments</text>
+<rect x="40" y="502" width="396" height="52" rx="6" fill="#78ebf8" stroke="none" stroke-width="1.5"/>
+<text x="238" y="535" fill="#07101d" font-size="20" font-weight="700" text-anchor="middle">40% Match</text>
+<rect x="440" y="502" width="246" height="52" rx="6" fill="#97adff" stroke="none" stroke-width="1.5"/>
+<text x="563" y="535" fill="#07101d" font-size="20" font-weight="700" text-anchor="middle">25% Strength</text>
+<rect x="690" y="502" width="196" height="52" rx="6" fill="#89e9bf" stroke="none" stroke-width="1.5"/>
+<text x="788" y="535" fill="#07101d" font-size="20" font-weight="700" text-anchor="middle">20% Recency</text>
+<rect x="890" y="502" width="146" height="52" rx="6" fill="#ffcd86" stroke="none" stroke-width="1.5"/>
+<text x="963" y="535" fill="#07101d" font-size="20" font-weight="700" text-anchor="middle">15% Links</text>
+</svg>

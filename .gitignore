@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Local secrets & runtime data
+.env
+selfhost/.env
+selfhost/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+eval/benchmarks/cache/
+vendor/onnx-model/
+**/routing.json
+**/subscriptions.json
+**/usage.json
+**/vault-local-root.crt
+scripts/run_logs/
+**/.env.*
+!selfhost/.env.example
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="524" viewBox="0 0 1080 524" font-family="Arial, Liberation Sans, sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">A fix travels from one agent to another</title><desc id="desc">One agent saves a build fix. A second agent searches by the symptom, gets the approved note and reports the outcome.</desc>
+<defs>
+ <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+  <path d="M24 0H0V24" stroke="#172e45" stroke-width=".65" fill="none"/>
+  <circle cx="1" cy="1" r="1.15" fill="#284662"/>
+ </pattern>
+ <linearGradient id="depth" x2="0" y2="1"><stop stop-color="#0a1728"/><stop offset="1" stop-color="#050c15"/></linearGradient>
+ <linearGradient id="glass" x1="0" x2="1" y2="1"><stop stop-color="#20516a"/><stop offset="1" stop-color="#102b43"/></linearGradient>
+ <marker id="ice" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10 2 5Z" fill="#78ebf8"/></marker>
+ <marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10 2 5Z" fill="#ffcd86"/></marker>
+ <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10 2 5Z" fill="#97adff"/></marker>
+</defs>
+<rect width="1080" height="524" fill="url(#depth)" rx="18"/>
+<rect width="1080" height="524" fill="url(#grid)" opacity=".45" rx="18"/>
+<rect x="1" y="1" width="1078" height="522" rx="17" fill="none" stroke="#243951" stroke-width="1.5"/>
+
+<text x="40" y="46" fill="#78ebf8" font-size="18" font-weight="600" text-anchor="start" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">01   /   SHARED MEMORY</text>
+<path d="M330 40H1038" fill="none" stroke="#2b465f" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" />
+<circle cx="1040" cy="40" r="3.4" fill="#78ebf8"/>
+
+<text x="40" y="100" fill="#f0f7ff" font-size="39" font-weight="700" text-anchor="start">How a fix moves between agents</text>
+<rect x="40" y="156" width="293" height="193" rx="12" fill="#0d1d2e" stroke="#2b465f" stroke-width="1.5"/>
+<rect x="747" y="156" width="293" height="193" rx="12" fill="#0d1d2e" stroke="#2b465f" stroke-width="1.5"/>
+<path d="M40 202h293" fill="none" stroke="#2b465f" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+<circle cx="61" cy="179" r="4" fill="#78ebf8"/>
+<circle cx="77" cy="179" r="4" fill="#97adff"/>
+<circle cx="93" cy="179" r="4" fill="#ffcd86"/>
+<path d="M747 202h293" fill="none" stroke="#2b465f" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+<circle cx="768" cy="179" r="4" fill="#78ebf8"/>
+<circle cx="784" cy="179" r="4" fill="#97adff"/>
+<circle cx="800" cy="179" r="4" fill="#ffcd86"/>
+<text x="129" y="185" fill="#78ebf8" font-size="17" font-weight="600" text-anchor="start" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">AGENT A</text>
+<text x="836" y="185" fill="#ffcd86" font-size="17" font-weight="600" text-anchor="start" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">AGENT B</text>
+<text x="61" y="235" fill="#f0f7ff" font-size="25" font-weight="700" text-anchor="start">Fixes the build</text>
+<text x="61" y="274" fill="#afc6de" font-size="21" font-weight="400" text-anchor="start">“The cache key needs</text>
+<text x="61" y="303" fill="#afc6de" font-size="21" font-weight="400" text-anchor="start">the lockfile hash.”</text>
+<text x="767" y="235" fill="#f0f7ff" font-size="25" font-weight="700" text-anchor="start">Finds the fix</text>
+<text x="767" y="274" fill="#afc6de" font-size="21" font-weight="400" text-anchor="start">“Why did CI restore</text>
+<text x="767" y="303" fill="#afc6de" font-size="21" font-weight="400" text-anchor="start">old dependencies?”</text>
+<path d="M333 248H419" fill="none" stroke="#78ebf8" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" marker-end="url(#ice)"/>
+<text x="377" y="229" fill="#78ebf8" font-size="16" font-weight="600" text-anchor="middle" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">SAVE</text>
+<path d="M747 222H661" fill="none" stroke="#97adff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" marker-end="url(#blue)"/>
+<text x="704" y="207" fill="#97adff" font-size="15" font-weight="600" text-anchor="middle" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">QUERY</text>
+<path d="M661 289H747" fill="none" stroke="#ffcd86" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" marker-end="url(#amber)"/>
+<text x="704" y="275" fill="#ffcd86" font-size="15" font-weight="600" text-anchor="middle" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">RECALL</text>
+<path d="M432 277v11l108 45 108-45v-11L540 322Z" fill="#10283e" stroke="#5997bb" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
+<path d="M432 277l108-45 108 45-108 45Z" fill="url(#glass)" stroke="#81c4db" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+<path d="M432 242v11l108 45 108-45v-11L540 287Z" fill="#10283e" stroke="#5997bb" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
+<path d="M432 242l108-45 108 45-108 45Z" fill="url(#glass)" stroke="#81c4db" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+<path d="M432 207v11l108 45 108-45v-11L540 252Z" fill="#10283e" stroke="#5997bb" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
+<path d="M432 207l108-45 108 45-108 45Z" fill="url(#glass)" stroke="#81c4db" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+<path d="M475 210L515 183 552 210 589 191 M552 210L521 225M552 210L588 213 M515 183L510 204 475 210" fill="none" stroke="#a8d7e6" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
+<circle cx="475" cy="210" r="11" fill="#97adff22"/>
+<circle cx="475" cy="210" r="5" fill="#97adff"/>
+<circle cx="474" cy="209" r="1.6" fill="#f0f7ff"/>
+<circle cx="515" cy="183" r="11" fill="#f0f7ff22"/>
+<circle cx="515" cy="183" r="5" fill="#f0f7ff"/>
+<circle cx="514" cy="182" r="1.6" fill="#f0f7ff"/>
+<circle cx="552" cy="210" r="11" fill="#78ebf822"/>
+<circle cx="552" cy="210" r="5" fill="#78ebf8"/>
+<circle cx="551" cy="209" r="1.6" fill="#f0f7ff"/>
+<circle cx="589" cy="191" r="11" fill="#ffcd8622"/>
+<circle cx="589" cy="191" r="5" fill="#ffcd86"/>
+<circle cx="588" cy="190" r="1.6" fill="#f0f7ff"/>
+<circle cx="521" cy="225" r="11" fill="#97adff22"/>
+<circle cx="521" cy="225" r="5" fill="#97adff"/>
+<circle cx="520" cy="224" r="1.6" fill="#f0f7ff"/>
+<circle cx="588" cy="213" r="11" fill="#f0f7ff22"/>
+<circle cx="588" cy="213" r="5" fill="#f0f7ff"/>
+<circle cx="587" cy="212" r="1.6" fill="#f0f7ff"/>
+<circle cx="510" cy="204" r="11" fill="#78ebf822"/>
+<circle cx="510" cy="204" r="5" fill="#78ebf8"/>
+<circle cx="509" cy="203" r="1.6" fill="#f0f7ff"/>
+<text x="540" y="368" fill="#f0f7ff" font-size="26" font-weight="700" text-anchor="middle">Neural Vault</text>
+<text x="540" y="396" fill="#afc6de" font-size="19" font-weight="400" text-anchor="middle">SQLite + local search</text>
+<path d="M895 349V430Q895 447 878 447H557Q540 447 540 430V413" fill="none" stroke="#ffcd86" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" marker-end="url(#amber)"/>
+<text x="40" y="442" fill="#ffcd86" font-size="17" font-weight="600" text-anchor="start" font-family="Consolas, Liberation Mono, monospace" letter-spacing="1.1">AFTER THE TESTS PASS</text>
+<text x="40" y="485" fill="#f0f7ff" font-size="23" font-weight="500" text-anchor="start">Agent B reports whether the fix helped. That feedback affects future ranking.</text>
+</svg>

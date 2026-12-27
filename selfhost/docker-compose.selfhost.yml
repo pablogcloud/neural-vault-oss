@@ -1,0 +1,153 @@
+# Neural Vault self-host stack.
+#
+# First run:   sh selfhost/install.sh          (Windows: selfhost\install.ps1)
+# Local only:  docker compose --env-file selfhost/.env -f selfhost/docker-compose.selfhost.yml up -d --build
+# With HTTPS:  add "--profile tls" after the -f argument.
+#
+# Keep both listeners on loopback. Personal REST uses the service token.
+# Local MCP trusts its caller. Use tls or viewer for authenticated remote access.
+name: neural-vault
+
+services:
+  brain:
+    build:
+      context: ..
+      dockerfile: brain/Dockerfile
+    image: neural-vault-brain:selfhost
+    restart: unless-stopped
+    # A Windows checkout can give entrypoint.sh CRLF line endings, which sh
+    # cannot run. Strip CR first. Also refuse the public placeholder token.
+    command:
+      - sh
+      - -c
+      - |
+        case "$$INGEST_CLASSIFIED_TOKEN" in
+          CHANGE_ME*) echo "refusing to start: run selfhost/install to set real secrets" >&2; exit 1 ;;
+        esac
+        tr -d '\r' < /app/brain/entrypoint.sh > /tmp/entrypoint.sh
+        exec sh /tmp/entrypoint.sh
+    ports:
+      - "${NEURAL_VAULT_BIND_ADDR:-127.0.0.1}:${NEURAL_VAULT_API_PORT:-8100}:8100"
+      - "${NEURAL_VAULT_BIND_ADDR:-127.0.0.1}:${NEURAL_VAULT_MCP_PORT:-3334}:3334"
+    volumes:
+      - ${NEURAL_VAULT_DATA_DIR:-./data}:/data/vault
+    environment:
+      VAULT_DIR: /data/vault
+      BRAIN_API_PORT: "8100"
+      VAULT_API_TOKEN: ${NEURAL_VAULT_API_TOKEN:?run selfhost/install to create selfhost/.env}
+      INGEST_CLASSIFIED_TOKEN: ${NEURAL_VAULT_API_TOKEN:?run selfhost/install to create selfhost/.env}
+      # 1 = only count demotion candidates. 0 = really demote weak links.
+      TIER_WORKER_DRY_RUN: ${TIER_WORKER_DRY_RUN:-1}
+      # The example enables a local rules worker. Keep existing sidecar installs opt-in.
+      INGEST_LOOP_ENABLED: ${INGEST_LOOP_ENABLED:-0}
+      # Search no-match floors. An empty entry passes the value through only
+      # when you set it; otherwise the brain uses its built-in default.
+      SEARCH_MIN_VEC_SIM:
+      SEARCH_MIN_BM25_SCORE:
+      # Agent-agnostic LLM/categorization provider selection. Empty
+      # pass-through values keep the brain's built-in defaults.
+      INGEST_CLASSIFY_BACKEND: ${INGEST_CLASSIFY_BACKEND:-}
+      VAULT_LLM_BACKEND: ${VAULT_LLM_BACKEND:-}
+      VAULT_LLM_FALLBACKS: ${VAULT_LLM_FALLBACKS:-}
+      VAULT_LLM_BASE_URL: ${VAULT_LLM_BASE_URL:-}
+      VAULT_LLM_MODEL: ${VAULT_LLM_MODEL:-}
+      VAULT_LLM_API_KEY: ${VAULT_LLM_API_KEY:-}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      VAULT_LLM_TIMEOUT_SECONDS: ${VAULT_LLM_TIMEOUT_SECONDS:-}
+      VAULT_LLM_COMMAND_JSON: ${VAULT_LLM_COMMAND_JSON:-}
+      CATEGORIZATION_ENABLED: ${CATEGORIZATION_ENABLED:-}
+      CATEGORIZATION_BACKEND: ${CATEGORIZATION_BACKEND:-}
+      JEV_REMOTE_ENABLED: ${JEV_REMOTE_ENABLED:-}
+      JEV_API_KEY: ${JEV_API_KEY:-}
+      # Optional personal browser login (Caddy forward_auth -> /auth/verify).
+      VAULT_AUTH_USERNAME: ${VAULT_AUTH_USERNAME:-}
+      VAULT_AUTH_PASSWORD_HASH: ${VAULT_AUTH_PASSWORD_HASH:-}
+      VAULT_AUTH_SESSION_SECRET: ${VAULT_AUTH_SESSION_SECRET:-}
+      VAULT_AUTH_TOTP_SECRET: ${VAULT_AUTH_TOTP_SECRET:-}
+      VAULT_AUTH_SESSION_TTL_SECONDS: ${VAULT_AUTH_SESSION_TTL_SECONDS:-}
+      # Optional human-in-the-loop review mode ("auto" or "review").
+      VAULT_APPROVAL_MODE: ${VAULT_APPROVAL_MODE:-auto}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8100/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["tls"]
+    restart: unless-stopped
+    depends_on:
+      brain:
+        condition: service_healthy
+    ports:
+      - "${NEURAL_VAULT_HTTP_PORT:-80}:80"
+      - "${NEURAL_VAULT_HTTPS_PORT:-443}:443"
+    environment:
+      NEURAL_VAULT_DOMAIN: ${NEURAL_VAULT_DOMAIN:-localhost}
+      NEURAL_VAULT_API_TOKEN: ${NEURAL_VAULT_API_TOKEN:?run selfhost/install to create selfhost/.env}
+      NEURAL_VAULT_MCP_PATH_SECRET: ${NEURAL_VAULT_MCP_PATH_SECRET:?run selfhost/install to create selfhost/.env}
+    # Fail closed: a short, placeholder or unsafe secret never goes public.
+    command:
+      - sh
+      - -c
+      - |
+        for value in "$$NEURAL_VAULT_API_TOKEN" "$$NEURAL_VAULT_MCP_PATH_SECRET"; do
+          case "$$value" in
+            CHANGE_ME*|*[!A-Za-z0-9_-]*) echo "refusing to start: placeholder or unsafe secret" >&2; exit 1 ;;
+          esac
+          if [ "$${#value}" -lt 32 ]; then
+            echo "refusing to start: secrets must be at least 32 characters" >&2
+            exit 1
+          fi
+        done
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    volumes:
+      - ./Caddyfile.selfhost:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  # Optional HTTPS proxy with built-in browser login (/login) + 3D viewer.
+  # Run with "--profile viewer" instead of "--profile tls".
+  caddy-viewer:
+    image: caddy:2-alpine
+    profiles: ["viewer"]
+    restart: unless-stopped
+    depends_on:
+      brain:
+        condition: service_healthy
+    ports:
+      - "${NEURAL_VAULT_HTTP_PORT:-80}:80"
+      - "${NEURAL_VAULT_HTTPS_PORT:-443}:443"
+    environment:
+      NEURAL_VAULT_DOMAIN: ${NEURAL_VAULT_DOMAIN:-localhost}
+      NEURAL_VAULT_API_TOKEN: ${NEURAL_VAULT_API_TOKEN:?run selfhost/install to create selfhost/.env}
+      NEURAL_VAULT_MCP_PATH_SECRET: ${NEURAL_VAULT_MCP_PATH_SECRET:?run selfhost/install to create selfhost/.env}
+    command:
+      - sh
+      - -c
+      - |
+        for value in "$$NEURAL_VAULT_API_TOKEN" "$$NEURAL_VAULT_MCP_PATH_SECRET"; do
+          case "$$value" in
+            CHANGE_ME*|*[!A-Za-z0-9_-]*) echo "refusing to start: placeholder or unsafe secret" >&2; exit 1 ;;
+          esac
+          if [ "$${#value}" -lt 32 ]; then
+            echo "refusing to start: secrets must be at least 32 characters" >&2
+            exit 1
+          fi
+        done
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    volumes:
+      - ./Caddyfile.viewer:/etc/caddy/Caddyfile:ro
+      - ../viewer:/srv/viewer:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  # Optional: set NEURAL_VAULT_DATA_DIR=vault-data to use a Docker volume
+  # instead of a folder (recommended with Docker Desktop on Windows or macOS).
+  vault-data:
+  caddy-data:
+  caddy-config:

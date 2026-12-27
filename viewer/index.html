@@ -1,0 +1,3622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neural Vault</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='1' width='14' height='14' rx='2' fill='%23090c12' stroke='%237cc4ff' stroke-opacity='0.5'/><circle cx='8' cy='8' r='3' fill='%237cc4ff'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/graphology@0.25/dist/graphology.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/graphology-library/dist/graphology-library.min.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+:root{
+  --bg-void:#04060b;
+  --bg-panel:rgba(8,11,17,0.90);
+  --bg-elevated:rgba(12,17,26,0.96);
+  --bg-hover:rgba(176,198,232,0.07);
+  --border-subtle:rgba(176,198,232,0.13);
+  --border-strong:rgba(176,198,232,0.28);
+  --text-primary:#edf1f7;
+  --text-secondary:rgba(237,241,247,0.78);
+  --text-muted:rgba(176,198,232,0.54);
+  --accent:#7cc4ff;
+  --accent-soft:rgba(124,196,255,0.13);
+  --cream:#edf1f7;
+  --gold:#e8c47a;
+  --ok:#7bd89e;
+  --warn:#e8b96a;
+  --danger:#f07c92;
+  --skill:#78d9c8;
+  --radius:2px;
+  --display:'Space Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  --sans:'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,Roboto,Helvetica,Arial,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace;
+  --dither-stipple:
+    radial-gradient(rgba(176,198,232,0.09) 1px, transparent 0),
+    radial-gradient(rgba(124,196,255,0.05) 1px, transparent 0);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{
+  background:var(--bg-void);
+  color:var(--text-primary);
+  font-family:var(--sans);
+  -webkit-font-smoothing:antialiased;
+}
+button,input{font-family:inherit}
+button:focus-visible,input:focus-visible{
+  outline:1px solid var(--accent);
+  outline-offset:1px;
+}
+
+/* ── Header ── */
+#header{
+  position:fixed;top:0;left:0;right:0;height:48px;
+  background-color:var(--bg-panel);
+  background-image:var(--dither-stipple);
+  background-size:6px 6px, 6px 6px;
+  background-position:0 0, 3px 3px;
+  border-bottom:1px solid var(--border-subtle);
+  display:flex;align-items:center;padding:0 16px;gap:14px;
+  z-index:1000;
+}
+#mobile-menu-btn{
+  display:none;background:transparent;
+  border:1px solid var(--border-subtle);border-radius:var(--radius);
+  color:var(--text-secondary);width:32px;height:32px;
+  font-family:var(--mono);font-size:14px;cursor:pointer;flex-shrink:0;
+}
+#header h1{
+  font-family:var(--display);font-size:13px;font-weight:700;letter-spacing:2.4px;
+  color:var(--text-primary);white-space:nowrap;user-select:none;
+  display:inline-flex;align-items:center;gap:8px;
+}
+#header h1::before{
+  content:'';display:inline-block;width:7px;height:7px;border-radius:1px;
+  background:var(--accent);
+  box-shadow:0 0 8px rgba(124,196,255,0.55);
+}
+.stat{
+  font-family:var(--mono);font-size:11px;color:var(--text-muted);
+  white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+.stat b{color:var(--text-secondary);font-weight:600}
+#search-wrap{
+  margin-left:auto;display:flex;align-items:center;gap:6px;position:relative;
+}
+#search{
+  background:rgba(230,234,242,0.03);
+  border:1px solid var(--border-subtle);
+  border-radius:var(--radius);color:var(--text-primary);padding:6px 11px;
+  font-size:12px;width:250px;outline:none;
+  transition:border-color 0.15s,background 0.15s;
+}
+#search:focus{
+  border-color:var(--accent);
+  background:rgba(122,162,247,0.06);
+}
+#search::placeholder{color:var(--text-muted)}
+#search-hint{
+  font-family:var(--mono);font-size:10px;color:var(--text-muted);white-space:nowrap;
+  transition:color 0.15s;
+}
+#search-hint.active{color:var(--accent)}
+#search-count{
+  font-family:var(--mono);font-size:10px;color:var(--accent);
+  white-space:nowrap;min-width:44px;font-variant-numeric:tabular-nums;
+}
+#search-spinner{
+  width:12px;height:12px;border:1.5px solid rgba(122,162,247,0.22);
+  border-top-color:var(--accent);border-radius:50%;
+  animation:spin 0.6s linear infinite;display:none;
+}
+#review-btn{
+  display:inline-flex;align-items:center;gap:7px;
+  background:rgba(124,196,255,0.09);
+  border:1px solid rgba(124,196,255,0.34);border-radius:var(--radius);
+  color:var(--text-primary);padding:5px 11px;
+  font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:0.4px;
+  cursor:pointer;white-space:nowrap;
+  flex-shrink:0;transition:background 0.15s,border-color 0.15s,color 0.15s;
+}
+#review-btn.active{
+  border-color:var(--accent);color:#090c12;background:var(--accent);
+}
+#review-badge{
+  display:none;padding:1px 5px;border-radius:1px;
+  font-family:var(--mono);font-size:10px;font-weight:700;
+  background:rgba(232,185,106,0.22);color:var(--warn);
+  font-variant-numeric:tabular-nums;
+}
+#review-btn.active #review-badge{background:rgba(9,12,18,0.85);color:var(--gold)}
+#review-badge.has-pending{display:inline-block}
+#sign-out-btn{
+  background:transparent;
+  border:1px solid var(--border-subtle);
+  border-radius:var(--radius);color:var(--text-secondary);
+  padding:5px 10px;font-family:var(--mono);font-size:11px;cursor:pointer;
+  white-space:nowrap;flex-shrink:0;
+  transition:border-color 0.15s,color 0.15s,background 0.15s;
+}
+@media(hover:hover){
+  #review-btn:hover{background:rgba(124,196,255,0.18);border-color:var(--accent);color:var(--text-primary)}
+  #review-btn.active:hover{background:#9ad2ff;border-color:#9ad2ff;color:#090c12}
+  #sign-out-btn:hover{border-color:rgba(240,124,146,0.55);color:var(--danger);background:rgba(240,124,146,0.09)}
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── Sidebar ── */
+#sidebar{
+  position:fixed;top:48px;left:0;width:200px;bottom:0;
+  background:var(--bg-panel);
+  border-right:1px solid var(--border-subtle);
+  padding:12px 10px;z-index:150;
+  display:flex;flex-direction:column;gap:2px;
+  overflow-y:auto;
+}
+.sidebar-label{
+  font-family:var(--mono);font-size:10px;letter-spacing:1.4px;
+  color:var(--text-muted);padding:8px 8px 4px;text-transform:uppercase;user-select:none;
+}
+.cat-btn{
+  display:flex;align-items:center;gap:9px;
+  padding:6px 8px;border:none;background:transparent;
+  color:var(--text-secondary);font-size:11.5px;cursor:pointer;
+  border-radius:var(--radius);text-align:left;width:100%;
+  transition:background 0.15s,opacity 0.15s,color 0.15s;
+}
+@media(hover:hover){.cat-btn:hover{background:var(--bg-hover);color:var(--text-primary)}}
+.cat-btn.off{opacity:0.28}
+.cat-dot{
+  width:7px;height:7px;border-radius:1px;flex-shrink:0;
+}
+.cat-count{
+  margin-left:auto;font-family:var(--mono);font-size:10px;
+  color:var(--text-muted);font-variant-numeric:tabular-nums;
+}
+.sidebar-stats{
+  margin-top:auto;padding:10px 8px 4px;border-top:1px solid var(--border-subtle);
+}
+.sidebar-stats .stat-row{
+  display:flex;justify-content:space-between;
+  font-family:var(--mono);font-size:10px;color:var(--text-muted);padding:2px 0;
+}
+.sidebar-stats .stat-row b{color:var(--text-secondary);font-weight:600}
+
+/* ── Canvas ── */
+#canvas-container{
+  position:absolute;top:0;left:0;right:0;bottom:0;
+  z-index:1;
+}
+#canvas-container canvas{display:block}
+
+/* ── Detail panel (note reader — right slide-in) ── */
+#detail{
+  position:fixed;top:48px;right:0;bottom:0;width:420px;max-width:92vw;
+  background:var(--bg-panel);
+  border-left:1px solid var(--border-subtle);
+  padding:14px 20px 28px;z-index:180;
+  transform:translateX(100%);visibility:hidden;
+  transition:transform 0.22s cubic-bezier(0.22,1,0.36,1),visibility 0s linear 0.22s;
+  overflow-y:auto;overscroll-behavior:contain;
+}
+#detail.open{
+  transform:translateX(0);visibility:visible;
+  transition:transform 0.22s cubic-bezier(0.22,1,0.36,1),visibility 0s linear 0s;
+}
+#detail-head{
+  display:flex;align-items:center;gap:8px;justify-content:flex-end;
+  margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--border-subtle);
+}
+#detail-copy{
+  background:transparent;border:1px solid var(--border-subtle);
+  color:var(--text-secondary);font-family:var(--mono);font-size:10px;
+  letter-spacing:0.4px;padding:4px 8px;border-radius:var(--radius);
+  cursor:pointer;margin-right:auto;transition:border-color 0.15s,color 0.15s;
+}
+@media(hover:hover){#detail-copy:hover{border-color:var(--accent);color:var(--accent)}}
+#detail-copy.copied{color:var(--ok);border-color:rgba(158,206,106,0.5)}
+#detail-close{
+  background:none;border:none;
+  color:var(--text-muted);font-size:20px;cursor:pointer;line-height:1;
+  transition:color 0.15s;padding:2px 4px;
+}
+@media(hover:hover){#detail-close:hover{color:var(--text-primary)}}
+#detail-title{font-size:15px;font-weight:600;margin-bottom:8px;line-height:1.35;color:var(--text-primary)}
+.badge{
+  display:inline-block;padding:2px 8px;border-radius:var(--radius);
+  font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:0.4px;
+  vertical-align:middle;border:1px solid transparent;
+}
+#detail-meta{display:flex;gap:16px;margin-bottom:12px;flex-wrap:wrap}
+.meta-item{font-family:var(--mono);font-size:10.5px;color:var(--text-muted)}
+.meta-item b{color:var(--text-secondary);font-weight:600}
+
+/* ── Note Provenance & Cross-Agent Usage Panel ── */
+#detail-provenance{
+  margin:0 0 12px;
+  border-top:1px solid var(--border-subtle);
+  border-bottom:1px solid var(--border-subtle);
+  padding:10px 0;
+  display:none;
+}
+#detail-provenance.visible{display:block}
+.prov-header{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-bottom:6px;
+}
+.prov-eyebrow{
+  font-family:var(--mono);font-size:10px;letter-spacing:1.2px;
+  text-transform:uppercase;color:var(--text-muted);
+}
+.prov-flow{
+  font-family:var(--mono);font-size:11px;color:var(--text-primary);
+  line-height:1.5;margin-bottom:6px;
+}
+.prov-flow .agent-tag{
+  display:inline-block;padding:1px 6px;border-radius:var(--radius);
+  background:rgba(230,234,242,0.06);border:1px solid var(--border-subtle);
+  color:var(--text-primary);font-size:10.5px;margin:1px 2px;
+}
+.prov-metrics{
+  display:flex;flex-wrap:wrap;gap:12px;
+  font-family:var(--mono);font-size:10.5px;color:var(--text-muted);
+  margin-bottom:6px;font-variant-numeric:tabular-nums;
+}
+.prov-metrics b{color:var(--text-secondary);font-weight:600}
+.prov-metrics .ok{color:var(--ok)}
+.prov-metrics .warn{color:var(--warn)}
+.prov-links{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.prov-link-btn{
+  background:transparent;border:1px solid var(--border-subtle);
+  border-radius:var(--radius);padding:3px 7px;cursor:pointer;
+  font-family:var(--mono);font-size:10px;color:var(--accent);
+  transition:border-color 0.15s,background 0.15s;
+}
+@media(hover:hover){.prov-link-btn:hover{border-color:var(--accent);background:var(--accent-soft)}}
+.prov-rel{color:var(--text-muted);margin-right:4px}
+.prov-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.act-btn{
+  background:transparent;border:1px solid var(--border-subtle);
+  border-radius:var(--radius);padding:4px 9px;cursor:pointer;
+  font-family:var(--mono);font-size:10.5px;color:var(--text-secondary);
+  transition:border-color 0.15s,color 0.15s,background 0.15s;
+}
+.act-btn.primary{border-color:rgba(122,162,247,0.45);color:var(--accent);background:var(--accent-soft)}
+.act-btn.ok{border-color:rgba(158,206,106,0.45);color:var(--ok);background:rgba(158,206,106,0.08)}
+.act-btn.skill{border-color:rgba(115,218,202,0.45);color:var(--skill);background:rgba(115,218,202,0.08)}
+.act-btn.danger{border-color:rgba(247,118,142,0.45);color:var(--danger);background:rgba(247,118,142,0.08)}
+.act-btn:disabled{opacity:0.45;cursor:not-allowed}
+@media(hover:hover){
+  .act-btn:not(:disabled):hover{border-color:var(--border-strong);color:var(--text-primary);background:var(--bg-hover)}
+  .act-btn.ok:not(:disabled):hover{background:rgba(158,206,106,0.16);color:var(--ok)}
+  .act-btn.skill:not(:disabled):hover{background:rgba(115,218,202,0.16);color:var(--skill)}
+  .act-btn.danger:not(:disabled):hover{background:rgba(247,118,142,0.16);color:var(--danger)}
+}
+
+#detail-tags{margin-bottom:12px}
+.tag{
+  display:inline-block;padding:2px 7px;border-radius:var(--radius);
+  font-family:var(--mono);font-size:10px;background:rgba(230,234,242,0.04);
+  border:1px solid var(--border-subtle);
+  color:var(--text-muted);margin:2px;
+}
+#detail-connections{margin-top:10px}
+#detail-connections h3{
+  font-family:var(--mono);font-size:10px;letter-spacing:1.4px;
+  color:var(--text-muted);margin-bottom:8px;text-transform:uppercase;
+}
+.conn-link{
+  display:inline-block;padding:4px 9px;margin:3px 3px 3px 0;
+  border-radius:var(--radius);font-size:11px;
+  background:rgba(230,234,242,0.03);border:1px solid var(--border-subtle);
+  color:var(--accent);cursor:pointer;
+  transition:border-color 0.15s,background 0.15s;
+}
+@media(hover:hover){.conn-link:hover{border-color:var(--accent);background:var(--accent-soft)}}
+
+/* ── Review & Provenance Slide-Over Drawer ── */
+#review-drawer{
+  position:fixed;top:48px;right:0;bottom:0;width:460px;max-width:96vw;
+  background:var(--bg-panel);
+  border-left:1px solid var(--border-subtle);
+  z-index:190;display:flex;flex-direction:column;
+  transform:translateX(100%);visibility:hidden;
+  transition:transform 0.22s cubic-bezier(0.22,1,0.36,1),visibility 0s linear 0.22s;
+}
+#review-drawer.open{
+  transform:translateX(0);visibility:visible;
+  transition:transform 0.22s cubic-bezier(0.22,1,0.36,1),visibility 0s linear 0s;
+}
+.rd-pager{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:10px 16px;border-top:1px solid var(--border-subtle);
+  font-family:var(--mono);font-size:10.5px;color:var(--text-muted);
+}
+.rd-header{
+  display:flex;align-items:center;gap:10px;padding:12px 16px;
+  background-image:var(--dither-stipple);background-size:6px 6px, 6px 6px;
+  background-position:0 0, 3px 3px;
+  border-bottom:1px solid var(--border-subtle);flex-shrink:0;
+}
+.rd-title{
+  font-family:var(--display);font-size:12.5px;font-weight:700;letter-spacing:1.4px;
+  text-transform:uppercase;color:var(--text-primary);
+}
+.rd-mode{
+  font-family:var(--mono);font-size:10px;padding:2px 6px;border-radius:var(--radius);
+  border:1px solid var(--border-subtle);color:var(--text-muted);
+}
+.rd-mode.review{border-color:rgba(224,175,104,0.45);color:var(--warn)}
+.rd-spacer{margin-left:auto}
+.rd-icon-btn{
+  background:transparent;border:1px solid var(--border-subtle);border-radius:var(--radius);
+  color:var(--text-secondary);padding:3px 8px;font-family:var(--mono);font-size:11px;
+  cursor:pointer;transition:border-color 0.15s,color 0.15s;
+}
+@media(hover:hover){.rd-icon-btn:hover{border-color:var(--border-strong);color:var(--text-primary)}}
+.rd-tabs{
+  display:flex;border-bottom:1px solid var(--border-subtle);padding:0 16px;gap:18px;
+  flex-shrink:0;
+}
+.rd-tab{
+  background:transparent;border:none;border-bottom:2px solid transparent;
+  padding:9px 2px;font-family:var(--mono);font-size:11px;
+  color:var(--text-muted);cursor:pointer;transition:color 0.15s,border-color 0.15s;
+}
+.rd-tab.active{color:var(--text-primary);border-bottom-color:var(--accent)}
+.rd-filters{
+  display:flex;gap:6px;padding:10px 16px;border-bottom:1px solid var(--border-subtle);
+  flex-shrink:0;flex-wrap:wrap;
+}
+.rd-body{
+  flex:1;overflow-y:auto;overscroll-behavior:contain;
+}
+.rd-row{
+  padding:12px 16px;border-bottom:1px solid var(--border-subtle);
+}
+.rd-row-head{
+  display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+  margin-bottom:4px;
+}
+.rd-row-title{
+  background:none;border:none;padding:0;text-align:left;cursor:pointer;
+  font-size:13px;font-weight:600;color:var(--text-primary);line-height:1.35;
+}
+@media(hover:hover){.rd-row-title:hover{color:var(--accent)}}
+.rd-row-meta{
+  display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px;
+  font-family:var(--mono);font-size:10px;color:var(--text-muted);
+}
+.rd-row-snippet{
+  font-size:12px;line-height:1.45;color:var(--text-secondary);
+  margin-bottom:8px;word-break:break-word;
+}
+.rd-empty{
+  padding:28px 18px;font-size:12.5px;line-height:1.55;color:var(--text-muted);
+}
+.rd-empty code{
+  font-family:var(--mono);font-size:11px;color:var(--text-secondary);
+  background:rgba(230,234,242,0.06);padding:1px 5px;border-radius:2px;
+}
+.rd-section-label{
+  position:relative;
+  font-family:var(--mono);font-size:10px;letter-spacing:1.4px;text-transform:uppercase;
+  color:var(--text-muted);padding:12px 16px 6px;
+  border-bottom:1px solid var(--border-subtle);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.rd-section-label::after{
+  content:'+';font-family:var(--mono);font-size:10px;color:var(--accent);opacity:0.55;
+}
+.rd-summary-bar{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  border-bottom:1px solid var(--border-subtle);
+  background:rgba(124,196,255,0.03);
+}
+.rd-kpi{
+  padding:11px 12px;border-right:1px solid var(--border-subtle);
+}
+.rd-kpi:last-child{border-right:none}
+.rd-kpi-val{
+  font-family:var(--display);font-size:18px;font-weight:700;color:var(--text-primary);
+  font-variant-numeric:tabular-nums;line-height:1.15;
+}
+.rd-kpi:nth-child(2) .rd-kpi-val{color:var(--accent)}
+.rd-kpi:nth-child(3) .rd-kpi-val{color:var(--ok)}
+.rd-kpi:nth-child(4) .rd-kpi-val{color:var(--skill)}
+.rd-kpi-lbl{
+  font-family:var(--mono);font-size:9.5px;color:var(--text-muted);margin-top:4px;
+  text-transform:uppercase;letter-spacing:0.6px;
+}
+.px-bar{
+  display:flex;gap:2px;margin:8px 16px 4px;align-items:center;
+}
+.px-seg{
+  flex:1;height:5px;background:rgba(176,198,232,0.12);border-radius:1px;
+}
+.px-seg.on{background:var(--accent)}
+.px-seg.gold{background:var(--skill)}
+.rd-kv-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:7px 16px;border-bottom:1px solid var(--border-subtle);
+  font-family:var(--mono);font-size:11px;color:var(--text-secondary);
+}
+.rd-kv-row b{color:var(--text-primary);font-variant-numeric:tabular-nums}
+
+/* ── Toast ── */
+#nv-toast{
+  position:fixed;bottom:18px;left:50%;transform:translateX(-50%) translateY(12px);
+  z-index:1200;background:var(--bg-elevated);
+  border:1px solid var(--border-strong);border-radius:var(--radius);
+  padding:8px 14px;font-family:var(--mono);font-size:11px;color:var(--text-primary);
+  opacity:0;pointer-events:none;transition:opacity 0.18s,transform 0.18s;
+}
+#nv-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ── Tooltip ── */
+#tooltip{
+  position:fixed;z-index:300;pointer-events:none;
+  background:var(--bg-elevated);
+  border:1px solid var(--border-strong);
+  border-radius:var(--radius);padding:6px 10px;
+  font-family:var(--mono);font-size:11px;color:var(--text-primary);
+  white-space:nowrap;display:none;
+}
+
+/* ── Loading ── */
+#loading{
+  position:fixed;top:0;left:0;right:0;bottom:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  z-index:999;background-color:var(--bg-void);
+  background-image:var(--dither-stipple);background-size:4px 4px;
+  transition:opacity 0.45s;
+}
+#loading.hidden{opacity:0;pointer-events:none}
+#loading h1{
+  font-family:var(--display);font-size:18px;letter-spacing:5px;font-weight:700;
+  color:var(--text-primary);margin-bottom:10px;
+}
+#loading-text{
+  font-family:var(--mono);font-size:11px;letter-spacing:1.6px;
+  color:var(--text-muted);
+}
+
+/* ── Freshness header (item 2) ── */
+#freshness{
+  font-family:var(--mono);font-size:10.5px;color:var(--text-muted);white-space:nowrap;
+  display:none;align-items:center;gap:6px;
+}
+#freshness.has-data{display:flex}
+#freshness .dot{width:6px;height:6px;border-radius:1px;background:var(--ok)}
+#freshness.stale{color:var(--warn)}
+#freshness.stale .dot{background:var(--danger)}
+
+/* ── Detail: badges / meta / body / backlinks (item 3) ── */
+#detail-badges{margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px}
+.perish-badge{
+  display:inline-block;padding:2px 8px;border-radius:var(--radius);
+  font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:0.3px;
+}
+.perish-badge.expired{background:rgba(247,118,142,0.16);color:var(--danger)}
+.perish-badge.expiring{background:rgba(224,175,104,0.16);color:var(--warn)}
+.perish-badge.fresh{background:rgba(158,206,106,0.14);color:var(--ok)}
+#detail-body{
+  font-size:13px;line-height:1.6;color:var(--text-secondary);
+  margin:6px 0 14px;border-top:1px solid var(--border-subtle);
+  border-bottom:1px solid var(--border-subtle);padding:12px 0;
+  word-break:break-word;
+}
+#detail-body h1,#detail-body h2,#detail-body h3{
+  font-size:13px;font-weight:600;color:var(--text-primary);margin:12px 0 6px;
+}
+#detail-body p{margin:8px 0}
+#detail-body ul{margin:8px 0;padding-left:18px}
+#detail-body li{margin:3px 0}
+#detail-body code{
+  background:rgba(230,234,242,0.06);padding:1px 5px;border-radius:2px;
+  font-family:var(--mono);font-size:11px;color:#a9c4ff;
+}
+#detail-body pre{
+  background:rgba(230,234,242,0.04);border:1px solid var(--border-subtle);
+  border-radius:var(--radius);padding:10px;overflow-x:auto;margin:8px 0;
+}
+#detail-body pre code{background:none;padding:0;color:var(--text-secondary);white-space:pre}
+#detail-body blockquote{
+  border-left:1px solid var(--border-strong);padding-left:10px;margin:8px 0;
+  color:var(--text-muted);
+}
+#detail-body a{color:var(--accent);text-decoration:none}
+#detail-body a:hover{text-decoration:underline}
+#detail-body .muted{color:var(--text-muted);font-style:italic}
+.conn-group-label{
+  font-family:var(--mono);font-size:10px;letter-spacing:1.4px;
+  color:var(--text-muted);margin:12px 0 6px;text-transform:uppercase;
+}
+
+/* ── Toolbar controls in sidebar (items 4/5/6/7) ── */
+.side-section{padding:10px 6px 6px;border-top:1px solid var(--border-subtle);margin-top:6px}
+.side-toggle{
+  display:flex;align-items:center;justify-content:space-between;width:100%;
+  background:transparent;border:none;color:var(--text-secondary);
+  font-family:var(--mono);font-size:10px;letter-spacing:1.4px;
+  text-transform:uppercase;cursor:pointer;padding:2px 2px 6px;user-select:none;
+}
+@media(hover:hover){.side-toggle:hover{color:var(--text-primary)}}
+.side-toggle .chev{font-size:9px;transition:transform 0.18s;color:var(--text-muted)}
+.side-toggle.open .chev{transform:rotate(90deg)}
+.chip-row{display:flex;flex-wrap:wrap;gap:4px;padding:2px 2px 4px}
+.chip{
+  padding:4px 8px;border-radius:var(--radius);font-family:var(--mono);
+  font-size:10px;cursor:pointer;
+  background:transparent;border:1px solid var(--border-subtle);
+  color:var(--text-secondary);transition:all 0.15s;white-space:nowrap;
+}
+@media(hover:hover){.chip:hover{background:var(--bg-hover);border-color:var(--border-strong)}}
+.chip.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.chip.expired.active{background:rgba(247,118,142,0.16);border-color:var(--danger);color:var(--danger)}
+.chip.expiring.active{background:rgba(224,175,104,0.16);border-color:var(--warn);color:var(--warn)}
+.mini-btn{
+  display:block;width:100%;text-align:left;padding:5px 8px;border-radius:var(--radius);
+  background:transparent;border:1px solid var(--border-subtle);
+  color:var(--text-secondary);font-family:var(--mono);font-size:10px;
+  cursor:pointer;margin-top:4px;transition:all 0.15s;
+}
+@media(hover:hover){.mini-btn:hover{background:var(--bg-hover);border-color:var(--border-strong)}}
+.mini-btn.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+
+/* ── Health panel (item 7) ── */
+#health-body{padding:0 2px}
+.health-loading{font-family:var(--mono);font-size:10px;color:var(--text-muted);padding:4px 2px}
+.health-stat{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--text-muted);padding:2px 2px}
+.health-stat b{color:var(--text-secondary);font-weight:600;font-variant-numeric:tabular-nums}
+.pattern-item{padding:5px 2px;border-top:1px solid var(--border-subtle)}
+.pattern-desc{font-size:10.5px;color:var(--text-secondary);line-height:1.35}
+.pattern-meta{font-family:var(--mono);font-size:9.5px;color:var(--text-muted);margin-top:2px;display:flex;gap:8px}
+.pattern-conf{color:var(--accent)}
+.tool-item{display:flex;justify-content:space-between;gap:8px;font-family:var(--mono);font-size:10px;padding:3px 2px;color:var(--text-secondary)}
+.tool-item .uc{color:#bb9af7;font-variant-numeric:tabular-nums}
+.tool-bar{height:2px;border-radius:1px;background:var(--accent);margin-top:2px;opacity:0.75}
+.legend-note{font-size:10px;color:var(--text-muted);padding:2px 2px 4px;line-height:1.4}
+
+/* ── Timeline scrubber (item 6) ── */
+#timeline{
+  position:fixed;bottom:0;left:200px;right:0;height:48px;z-index:170;
+  background:var(--bg-panel);border-top:1px solid var(--border-subtle);
+  display:none;align-items:center;gap:14px;padding:0 18px;
+}
+#timeline.show{display:flex}
+#tl-play{
+  background:var(--accent-soft);border:1px solid var(--accent);
+  color:var(--accent);width:28px;height:28px;border-radius:var(--radius);cursor:pointer;
+  font-size:11px;flex-shrink:0;transition:background 0.15s;
+}
+#tl-range{flex:1;accent-color:var(--accent);cursor:pointer}
+#tl-date{font-family:var(--mono);font-size:11px;color:var(--text-secondary);min-width:140px;font-variant-numeric:tabular-nums}
+#tl-date b{color:var(--accent);font-weight:600}
+#tl-close{background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;flex-shrink:0}
+
+/* ── Responsive ── */
+@media(max-width:768px){
+  #header{padding:0 8px;gap:6px}
+  #mobile-menu-btn{display:inline-flex;align-items:center;justify-content:center}
+  #header h1{font-size:10px;letter-spacing:1.4px}
+  #header .stat,#freshness,#search-hint,#search-count{display:none}
+  #freshness.has-data{display:none}
+  #search-wrap{flex:1;min-width:0}
+  #sidebar{display:none;width:240px;z-index:260}
+  #sidebar.mobile-open{display:flex}
+  #detail,#review-drawer{width:100%;max-width:100%}
+  #timeline{left:0}
+  #search{width:100%;min-width:0;padding:6px 8px;font-size:11.5px}
+  #review-btn,#sign-out-btn{padding:5px 8px;font-size:10px}
+  .rd-summary-bar{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:540px){
+  #header h1{display:none}
+}
+
+/* ── Display settings panel (gear, top-right) ── */
+#display-gear{
+  position:fixed;top:58px;right:14px;z-index:160;
+  width:32px;height:32px;border-radius:var(--radius);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--bg-panel);border:1px solid var(--border-subtle);
+  color:var(--text-secondary);font-size:15px;
+  transition:color 0.15s,border-color 0.15s;user-select:none;
+}
+@media(hover:hover){#display-gear:hover{color:var(--accent);border-color:var(--accent)}}
+#display-panel{
+  position:fixed;top:96px;right:14px;z-index:160;width:220px;
+  background:var(--bg-elevated);border:1px solid var(--border-strong);
+  border-radius:var(--radius);padding:12px 14px;display:none;
+}
+#display-panel.open{display:block}
+#display-panel .dp-title{
+  font-family:var(--mono);font-size:10px;letter-spacing:1.6px;text-transform:uppercase;
+  color:var(--text-muted);margin-bottom:10px;
+}
+.dp-row{margin-bottom:10px}
+.dp-row label{
+  display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;
+  color:var(--text-secondary);margin-bottom:4px;
+}
+.dp-row label b{color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
+.dp-row input[type=range]{width:100%;accent-color:var(--accent);cursor:pointer}
+#dp-reset{
+  width:100%;margin-top:2px;padding:6px;border-radius:var(--radius);cursor:pointer;
+  background:transparent;border:1px solid var(--border-subtle);
+  color:var(--text-secondary);font-family:var(--mono);font-size:10.5px;transition:all 0.15s;
+}
+@media(hover:hover){#dp-reset:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}}
+</style>
+</head>
+<body>
+
+<div id="header">
+  <button id="mobile-menu-btn" type="button" aria-label="Toggle filters">&#9776;</button>
+  <h1>NEURAL VAULT</h1>
+  <span class="stat"><b id="stat-nodes">--</b> nodes</span>
+  <span class="stat"><b id="stat-edges">--</b> synapses</span>
+  <span id="freshness"></span>
+  <div id="search-wrap">
+    <input id="search" type="text" placeholder="Search neurons... (Enter for deep search)" autocomplete="off" spellcheck="false">
+    <div id="search-spinner"></div>
+    <span id="search-count"></span>
+    <span id="search-hint">Enter = API</span>
+  </div>
+  <button id="review-btn" type="button" title="Review queue and cross-agent provenance">
+    <span>Review</span>
+    <span id="review-badge">0</span>
+  </button>
+  <button id="sign-out-btn" type="button" title="Sign out of Neural Vault">Sign out</button>
+</div>
+
+<div id="sidebar"></div>
+
+<div id="canvas-container"></div>
+
+<div id="tooltip"></div>
+
+<button id="display-gear" type="button" title="Display settings" aria-label="Display settings">&#9881;</button>
+<div id="display-panel">
+  <div class="dp-title">Display</div>
+  <div class="dp-row"><label>Orb scale <b id="dp-orb-v">1.0&times;</b></label>
+    <input type="range" id="dp-orb" min="0.3" max="2" step="0.05" value="1"></div>
+  <div class="dp-row"><label>Glow <b id="dp-glow-v">1.0&times;</b></label>
+    <input type="range" id="dp-glow" min="0" max="2" step="0.05" value="1"></div>
+  <div class="dp-row"><label>Edge visibility <b id="dp-edge-v">1.0&times;</b></label>
+    <input type="range" id="dp-edge" min="0.2" max="3" step="0.1" value="1"></div>
+  <div class="dp-row"><label>Bayer dither <b id="dp-dither-v">0.60&times;</b></label>
+    <input type="range" id="dp-dither" min="0" max="1.5" step="0.05" value="0.60"></div>
+  <button id="dp-reset" type="button">Reset to defaults</button>
+</div>
+
+<div id="detail" inert aria-hidden="true">
+  <div id="detail-head">
+    <button id="detail-copy" type="button" title="Copy note slug">&#9106; slug</button>
+    <button id="detail-close" type="button" aria-label="Close note inspector">&times;</button>
+  </div>
+  <div id="detail-title"></div>
+  <div id="detail-badges"></div>
+  <div id="detail-meta"></div>
+  <div id="detail-provenance"></div>
+  <div id="detail-tags"></div>
+  <div id="detail-body"></div>
+  <div id="detail-connections"></div>
+</div>
+
+<aside id="review-drawer" aria-label="Review queue and provenance" inert aria-hidden="true">
+  <div class="rd-header">
+    <span class="rd-title">Review &amp; Provenance</span>
+    <span id="rd-mode" class="rd-mode">auto</span>
+    <span class="rd-spacer"></span>
+    <button id="rd-refresh" class="rd-icon-btn" type="button" title="Refresh">Refresh</button>
+    <button id="rd-close" class="rd-icon-btn" type="button" aria-label="Close review drawer">&times;</button>
+  </div>
+  <div class="rd-tabs" role="tablist">
+    <button class="rd-tab active" data-tab="queue" type="button" role="tab" aria-selected="true">Queue</button>
+    <button class="rd-tab" data-tab="activity" type="button" role="tab" aria-selected="false">Agent Activity (30d)</button>
+  </div>
+  <div id="rd-filters" class="rd-filters">
+    <button class="chip active" data-status="pending" type="button">Pending <span id="rd-cnt-pending">0</span></button>
+    <button class="chip" data-status="approved" type="button">Approved <span id="rd-cnt-approved">0</span></button>
+    <button class="chip" data-status="rejected" type="button">Rejected <span id="rd-cnt-rejected">0</span></button>
+  </div>
+  <div id="rd-body" class="rd-body"></div>
+</aside>
+
+<div id="nv-toast" role="status" aria-live="polite"></div>
+
+<div id="timeline">
+  <button id="tl-play" type="button" title="Replay growth">&#9654;</button>
+  <input id="tl-range" type="range" min="0" max="1000" value="1000">
+  <span id="tl-date">as of <b>-</b></span>
+  <button id="tl-close" type="button" title="Close timeline">&times;</button>
+</div>
+
+<div id="loading">
+  <h1>NEURAL VAULT</h1>
+  <div id="loading-text">Loading neurons...</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+window.__vaultT0 = performance.now();  // render-timing beacon start
+
+// ── Constants ──
+// Keep COLORS, COLORS_HEX and CATEGORY_LABELS in sync. The legend sorts
+// the categories present in the current graph by the number of nodes.
+// Keep legacy categories alongside taxonomy prefixes for older Vaults.
+const COLORS = {
+  // Legacy / non-axis categories
+  solutions:      0x9ece6a,
+  guards:         0xf7768e,
+  projects:       0x7aa2f7,
+  trading:        0xff9e64,
+  business:       0xe0af68,
+  infrastructure: 0x73daca,
+  tools:          0xbb9af7,
+  code_patterns:  0x7dcfff,
+  research:       0xc0caf5,
+  people:         0xff79c6,
+  feedback:       0xa9b1d6,
+  clusters:       0x565f89,
+  personality:    0xf7768e,
+  skills:         0x2ac3de,
+  personal:       0x9aa5ce,
+  // Taxonomy-axis prefixes (kept distinct so taxonomy-tagged nodes
+  // do not render as fallback-gray)
+  subject:        0xf5bde6,  // mauve — entities (organizations, services, products, people)
+  practice:       0xcba6f7,  // soft purple — methodology / engineering / design process
+  industry:       0xfab387,  // peach — market / sector context
+  region:         0xf38ba8,  // rose — geographic
+  skill:          0x94e2d5,  // mint-teal — capability / craft (note: distinct from `skills` toolbox)
+  // Other category names that exist in the DB but weren't represented
+  references:     0x1abc9c,  // turquoise — knowledge artifacts / lookups
+  insights:       0xf9e2af,  // cream yellow — eureka moments
+  general:        0x6c7086,  // slate — catchall
+};
+
+const COLORS_HEX = {
+  solutions:      '#9ece6a',
+  guards:         '#f7768e',
+  projects:       '#7aa2f7',
+  trading:        '#ff9e64',
+  business:       '#e0af68',
+  infrastructure: '#73daca',
+  tools:          '#bb9af7',
+  code_patterns:  '#7dcfff',
+  research:       '#c0caf5',
+  people:         '#ff79c6',
+  feedback:       '#a9b1d6',
+  clusters:       '#565f89',
+  personality:    '#f7768e',
+  skills:         '#2ac3de',
+  personal:       '#9aa5ce',
+  subject:        '#f5bde6',
+  practice:       '#cba6f7',
+  industry:       '#fab387',
+  region:         '#f38ba8',
+  skill:          '#94e2d5',
+  references:     '#1abc9c',
+  insights:       '#f9e2af',
+  general:        '#6c7086',
+};
+
+const CATEGORY_LABELS = {
+  solutions: 'Solutions',
+  guards: 'Guards',
+  projects: 'Projects',
+  trading: 'Trading',
+  business: 'Business',
+  infrastructure: 'Infrastructure',
+  tools: 'Tools',
+  code_patterns: 'Code Patterns',
+  research: 'Research',
+  people: 'People',
+  feedback: 'Feedback',
+  clusters: 'Clusters',
+  personality: 'Personality',
+  skills: 'Skills',
+  personal: 'Personal',
+  subject: 'Subject (entities)',
+  practice: 'Practice (methodology)',
+  industry: 'Industry (sectors)',
+  region: 'Region',
+  skill: 'Skill (capability)',
+  references: 'References',
+  insights: 'Insights',
+  general: 'General',
+};
+
+// ── State ──
+let scene, camera, renderer, composer, controls;
+let nodeMesh, edgeLines, starPoints, pulsePoints;
+// Additive radial-gradient halo layer: one point sprite per node behind the
+// solid spheres so every dot reads as a light source (soft falloff) rather than
+// a flat matte disk. Colour = category × per-node glow (0 when a node is 'off',
+// e.g. out-of-network in focus mode), size tracks the sphere's on-screen size.
+let haloPoints, haloGeo, haloColorAttr, haloSizeAttr, haloMat;
+let graphData = null;
+let graphologyGraph = null;
+let nodePositions = [];     // [{id, x, y, z, cat, strength, index, ...}]
+let nodeIndexMap = {};       // id -> index in nodePositions
+let nodeDataMap = {};        // id -> extra data
+let edgeData = [];           // [{source, target, sourceIdx, targetIdx}]
+let hiddenCategories = new Set();
+let selectedNode = null;
+let hoveredNodeIdx = -1;
+let searchQuery = '';
+let searchMatches = new Set();
+let pulseEdges = [];         // edges with recently-used endpoints
+let pulseParticles = [];     // {progress, edgeIdx, speed, offset}
+
+// ── v2 state ──
+let schemaVersion = 1;
+let hasToolboxNodes = false;
+let backlinkMap = {};        // id -> [sourceId, ...]  (incoming edges)
+let outlinkMap = {};         // id -> [targetId, ...]  (outgoing edges)
+let maxHeat = 0;             // max log(use_count+1) across toolbox nodes
+let freshnessFilter = 'all'; // 'all' | 'expiring' | 'expired'
+let orphansOnly = false;
+let decayRings = null;       // THREE.Group of perishable ring sprites
+let noteAbort = null;        // in-flight note fetch
+let usageAbort = null;       // in-flight provenance/usage fetch
+let reviewDrawerOpen = false;
+let reviewActiveTab = 'queue';
+let reviewStatusFilter = 'pending';
+let reviewOffset = 0;
+const REVIEW_PAGE_SIZE = 50;
+let reviewLoadSeq = 0;
+let reviewAbort = null;
+const inFlightReviewIds = new Set();
+const reviewItemsById = new Map();
+let toastTimer = null;
+// timeline
+let timelineActive = false;
+let timelineMin = 0, timelineMax = 0, timelineCutoff = 0;
+let timelinePlaying = false, timelineRAF = null;
+let healthLoaded = false;
+
+const DAY_MS = 86400000;
+function nodeExpiryState(vu) {
+  // null => not perishable; else days-until-expiry classification
+  if (!vu) return null;
+  const days = (new Date(vu).getTime() - Date.now()) / DAY_MS;
+  if (isNaN(days)) return null;
+  if (days < 0) return 'expired';
+  if (days < 14) return 'expiring';
+  return 'fresh';
+}
+
+// Temp objects for raycasting
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+const tempMatrix = new THREE.Matrix4();
+const tempColor = new THREE.Color();
+const tempVec = new THREE.Vector3();
+const dummyObj = new THREE.Object3D();
+
+// ── Helpers ──
+function setLoadingText(text) {
+  const el = document.getElementById('loading-text');
+  if (el) el.textContent = text;
+}
+
+function hideLoading() {
+  const el = document.getElementById('loading');
+  if (el) el.classList.add('hidden');
+  setTimeout(() => { if (el) el.style.display = 'none'; }, 700);
+  // Render-timing beacon: time from module start to graph interactive.
+  window.__vaultReady = performance.now();
+}
+
+function formatLabel(str) {
+  return (str || '').replace(/_/g, ' ');
+}
+
+function daysSince(dateStr) {
+  if (!dateStr) return Infinity;
+  const d = new Date(dateStr);
+  const now = new Date();
+  return (now - d) / (1000 * 60 * 60 * 24);
+}
+
+// ── Build Graphology graph and compute layout ──
+// When `precomputed` is true (schema_version >= 2 with baked x/y/z), the
+// expensive ForceAtlas2 pass is skipped entirely — nodes are placed at their
+// baked coordinates. The graphology graph is still built either way because
+// degree / neighbors / backlinks all read from it. This kills the 3-5s freeze.
+const bakedCoords = {};      // id -> {x,y,z} (precomputed path only)
+// Camera distance to frame the graph, derived from the coordinate spread in
+// computeLayout so the view works at ANY world scale (baked ±620 or FA2).
+let sceneCamDist = 1500;
+function computeLayout(data, precomputed) {
+  setLoadingText(precomputed ? 'Placing precomputed layout...' : 'Building graph structure...');
+
+  const g = new graphology.Graph();
+
+  data.nodes.forEach(n => {
+    const cat = n.type || 'unknown';
+    // Seed graphology x/y from baked coords when precomputed so the extraction
+    // loop below reads real positions; otherwise seed randomly for FA2.
+    let sx, sy;
+    if (precomputed && typeof n.x === 'number' && typeof n.y === 'number') {
+      sx = n.x; sy = n.y;
+      bakedCoords[n.id] = { x: n.x, y: n.y, z: (typeof n.z === 'number' ? n.z : 0) };
+    } else {
+      sx = (Math.random() - 0.5) * 1000;
+      sy = (Math.random() - 0.5) * 1000;
+    }
+    g.addNode(n.id, {
+      label: formatLabel(n.label || n.id),
+      x: sx,
+      y: sy,
+      nodeType: cat,
+      strength: n.strength || 0,
+    });
+    const uc = (typeof n.use_count === 'number') ? n.use_count : null;
+    nodeDataMap[n.id] = {
+      label: formatLabel(n.label || n.id),
+      type: cat,
+      strength: n.strength || 0,
+      loaded_count: n.loaded_count || 0,
+      useful_count: n.useful_count || 0,
+      last_useful: n.last_useful || null,
+      tags: n.tags || [],
+      connections: n.connections || 0,
+      created: n.created || null,
+      valid_until: n.valid_until || null,
+      use_count: uc,
+    };
+    if (uc !== null && uc > 0) {
+      const heat = Math.log(uc + 1);
+      if (heat > maxHeat) maxHeat = heat;
+    }
+  });
+
+  let edgeCount = 0;
+  data.edges.forEach(e => {
+    if (g.hasNode(e.source) && g.hasNode(e.target)) {
+      try {
+        if (!g.hasEdge(e.source, e.target) && !g.hasEdge(e.target, e.source)) {
+          g.addEdge(e.source, e.target);
+          edgeCount++;
+        }
+      } catch (err) { /* skip duplicates */ }
+    }
+  });
+
+  graphologyGraph = g;
+
+  // Max degree is needed by the extraction loop regardless of layout path.
+  let maxDegree = 0;
+  g.forEachNode((id) => {
+    const d = g.degree(id) || 0;
+    if (d > maxDegree) maxDegree = d;
+  });
+  if (maxDegree < 1) maxDegree = 1;
+
+  if (!precomputed) {
+    setLoadingText('Computing force-directed layout (200 iterations)...');
+
+    const fa2 = graphologyLibrary.layoutForceAtlas2;
+    const settings = fa2.inferSettings(g);
+    settings.gravity = 0.05;
+    settings.scalingRatio = 15;
+    settings.barnesHutOptimize = true;
+    settings.slowDown = 5;
+    settings.adjustSizes = false;
+
+    fa2.assign(g, { settings, iterations: 200 });
+
+    setLoadingText('Applying gravity layout...');
+
+    // ── Gravity pull: hubs toward center, personality forced near core ──
+    // Pull nodes toward (0,0) proportional to their degree.
+    g.forEachNode((id, attr) => {
+      const d = g.degree(id) || 0;
+      const cat = attr.nodeType;
+      const isPersonality = (cat === 'personality' || cat === 'personal');
+
+      // Degree-based pull: high-degree nodes get pulled harder
+      let pullStrength = (d / maxDegree) * 0.6;
+
+      // Personality nodes get extra gravity toward center
+      if (isPersonality) {
+        pullStrength = Math.max(pullStrength, 0.8);
+      }
+
+      // lerp toward (0,0): new = current * (1 - pull)
+      attr.x = attr.x * (1 - pullStrength);
+      attr.y = attr.y * (1 - pullStrength);
+    });
+  }
+
+  setLoadingText('Preparing 3D scene...');
+
+  // Extract positions
+  let idx = 0;
+  g.forEachNode((id, attr) => {
+    const cat = attr.nodeType;
+    const isCluster = cat === 'clusters';
+    const isPersonality = (cat === 'personality' || cat === 'personal');
+    const conns = g.degree(id) || 0;
+    // Orb radius ∝ connection count (degree), log-compressed and bounded so the
+    // most-connected hub is prominent without saturating the viewport while
+    // singleton/leaf notes stay visible. degMax (maxDegree) is computed once,
+    // above, so this is O(1) per node — no per-frame degree work.
+    //   r = R_MIN + (R_MAX - R_MIN) * log(1+deg)/log(1+degMax)
+    // Tuned for the live ±620 world scale (world span ~1240).
+    // Retuned toward the delicate-galaxy aesthetic: point-like nodes so the
+    // edge FILAMENT WEB reads as the primary structure (was 3.0 / 28.0, which
+    // made a solid mass of orbs that buried the web). User "Orb scale" slider
+    // multiplies on top of this at render time.
+    const R_MIN = 1.3, R_MAX = 9.0;
+    const degNorm = maxDegree > 0 ? Math.log(1 + conns) / Math.log(1 + maxDegree) : 0;
+    const size = R_MIN + (R_MAX - R_MIN) * degNorm;
+
+    // Z-depth: baked when precomputed, else personality at core / leaves scattered.
+    const degreeRatio = maxDegree > 0 ? (conns / maxDegree) : 0;
+    const baked = bakedCoords[id];
+    const xVal = baked ? baked.x : attr.x;
+    const yVal = baked ? baked.y : attr.y;
+    const zVal = baked ? baked.z : (isPersonality
+      ? (Math.random() - 0.5) * 5
+      : (Math.random() - 0.5) * 30 * (1 - degreeRatio * 0.8));
+
+    // Toolbox heat: a modest radius bump on top of the degree radius. The bulk
+    // of the heat signal is expressed as glow INTENSITY (same category hue) in
+    // updateNodeTransforms — not a size takeover and not a hue shift.
+    const dd = nodeDataMap[id];
+    const heatNorm = (hasToolboxNodes && maxHeat > 0 && dd && dd.use_count)
+      ? Math.log(dd.use_count + 1) / maxHeat : 0;
+    const sizeFinal = size * (1 + heatNorm * 0.5);
+
+    nodePositions.push({
+      id,
+      x: xVal,
+      y: yVal,
+      z: zVal,
+      cat,
+      strength: attr.strength || 0,
+      size: sizeFinal,
+      index: idx,
+      isCluster,
+      heat: heatNorm,
+      expiry: dd ? nodeExpiryState(dd.valid_until) : null,
+      created: dd ? dd.created : null,
+      degree: conns,
+    });
+    nodeIndexMap[id] = idx;
+    idx++;
+  });
+
+  // Build edge index
+  g.forEachEdge((edge, attr, source, target) => {
+    const sIdx = nodeIndexMap[source];
+    const tIdx = nodeIndexMap[target];
+    if (sIdx !== undefined && tIdx !== undefined) {
+      edgeData.push({ source, target, sourceIdx: sIdx, targetIdx: tIdx });
+    }
+  });
+
+  // ── Directed backlink / outlink maps from the RAW edge list (item 3) ──
+  // graphology dedupes to an undirected edge; backlinks need direction, so we
+  // read data.edges directly. backlinkMap[t] = notes that link INTO t.
+  backlinkMap = {}; outlinkMap = {};
+  const seenBL = {}, seenOL = {};
+  data.edges.forEach(e => {
+    const s = e.source, t = e.target;
+    if (nodeIndexMap[s] === undefined || nodeIndexMap[t] === undefined || s === t) return;
+    const olk = s + '>' + t, blk = t + '<' + s;
+    if (!seenOL[olk]) { seenOL[olk] = 1; (outlinkMap[s] || (outlinkMap[s] = [])).push(t); }
+    if (!seenBL[blk]) { seenBL[blk] = 1; (backlinkMap[t] || (backlinkMap[t] = [])).push(s); }
+  });
+
+  // ── Scale-invariant sizing & framing ──
+  // Orb radii above are tuned for the baked ±620 layout (radial RMS ≈ 350).
+  // Derive the actual coordinate spread and rescale radii + camera distance to
+  // it, so the FA2 fallback (a different, arbitrary scale) and any future
+  // coordinate change render correctly without hardcoded-scale blobs.
+  let sumSq = 0, maxR2 = 0;
+  for (const n of nodePositions) {
+    const r2 = n.x * n.x + n.y * n.y + n.z * n.z;
+    sumSq += r2;
+    if (r2 > maxR2) maxR2 = r2;
+  }
+  const rms = nodePositions.length ? Math.sqrt(sumSq / nodePositions.length) : 0;
+  const REF_RMS = 350;                       // radial RMS of the baked ±620 layout
+  const sizeScale = rms > 1 ? rms / REF_RMS : 1;
+  if (Math.abs(sizeScale - 1) > 0.01) {
+    for (const n of nodePositions) n.size *= sizeScale;
+  }
+  // Frame the graph: distance ∝ coordinate spread (4.3·RMS ≈ 1500 for ±620).
+  sceneCamDist = Math.max(200, rms * 4.3);
+
+  return { nodeCount: nodePositions.length, edgeCount: edgeData.length };
+}
+
+// ── Three.js scene setup ──
+function initScene() {
+  const container = document.getElementById('canvas-container');
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+
+  // Scene — true deep-space obsidian void so 3D parallax stars, cluster nebulae,
+  // and luminous memory orbs float with full cosmic depth.
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x04060b);
+
+  // Camera — start back far enough to frame the whole graph. sceneCamDist is
+  // derived from the coordinate spread in computeLayout (≈1500 for the baked
+  // ±620 world), so this is correct at any world scale instead of the old
+  // fixed 800 that sat inside the cloud and white-washed the near hemisphere.
+  camera = new THREE.PerspectiveCamera(60, w / h, 1, 50000);
+  camera.position.set(0, 0, sceneCamDist);
+  camera.lookAt(0, 0, 0);
+
+  // Renderer
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.setSize(w, h);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.toneMapping = THREE.ReinhardToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  container.appendChild(renderer.domElement);
+
+  // OrbitControls
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.enablePan = true;
+  controls.panSpeed = 1.5;
+  controls.rotateSpeed = 0.5;
+  controls.zoomSpeed = 1.2;
+  // Zoom range scales with the framing distance so it works at any world scale
+  // (the old fixed 50/10000 could be smaller than sceneCamDist for large-scale
+  // graphs, snapping the initial camera in and blocking dolly-out).
+  controls.minDistance = Math.max(5, sceneCamDist * 0.03);
+  controls.maxDistance = sceneCamDist * 10;
+  controls.enableRotate = true;
+  controls.mouseButtons = {
+    LEFT: THREE.MOUSE.PAN,
+    MIDDLE: THREE.MOUSE.DOLLY,
+    RIGHT: THREE.MOUSE.ROTATE,
+  };
+
+  // Post-processing: Bloom
+  composer = new EffectComposer(renderer);
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
+
+  // Bloom. Its perceived intensity scales with the RENDER RESOLUTION
+  // (devicePixelRatio): at dpr 2 a dense cluster of nodes accumulates under
+  // Chrome's GL into a white-out that neither Safari nor dpr 1 show. A flat
+  // 1/pixelRatio compensation over-corrected — at dpr 2 it left
+  // effective strength at base/2 (0.45→0.225), a quarter of the original 0.9
+  // luminosity, so HiDPI Retina displays read the dots as dull solid colour. The
+  // white-out grows ~linearly with the pixel COUNT but perceived bloom with its
+  // sqrt (radius in pixels), so 1/sqrt(pixelRatio) restores dpr-2 luminosity
+  // (0.45→0.32) while still holding the dense core together. Tuned AT dpr 2
+  // (HiDPI reference display) against the target render.
+  bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(w, h),
+    (BLOOM_STRENGTH / Math.sqrt(renderer.getPixelRatio())) * display.glow,   // dpr-comp × user glow
+    0.4,   // radius
+    0.28   // threshold — low so more nodes contribute the luminous soft halos
+  );
+  composer.addPass(bloomPass);
+
+  // Preserve Reinhard tone mapping and linear-to-sRGB conversion before dithering
+  // so setting Bayer dither to 0 matches standard renderer output accurately.
+  const outputPass = new OutputPass();
+  composer.addPass(outputPass);
+
+  // Deep-Space Bayer Dither post-pass in display sRGB space:
+  // Preserves pure deep-space void (#04060b), 3D parallax pinpoint stars, bright
+  // node cores, and thin synapse lines at full resolution, while quantizing the
+  // galaxy's own 3D nebula clouds and soft bloom haloes through a crisp 4x4
+  // ordered Bayer halftone matrix as their light fades into space.
+  const BayerDitherShader = {
+    uniforms: {
+      tDiffuse: { value: null },
+      uResolution: { value: new THREE.Vector2(w * renderer.getPixelRatio(), h * renderer.getPixelRatio()) },
+      uDpr: { value: renderer.getPixelRatio() },
+      uStrength: { value: display.dither },
+      uTime: { value: 0.0 },
+      uCamYaw: { value: 0.0 },
+      uCamPitch: { value: 0.0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      uniform vec2 uResolution;
+      uniform float uDpr;
+      uniform float uStrength;
+      uniform float uTime;
+      uniform float uCamYaw;
+      uniform float uCamPitch;
+      varying vec2 vUv;
+
+      float bayer4(vec2 p) {
+        vec2 c = mod(floor(p), 4.0);
+        int idx = int(c.x) + int(c.y) * 4;
+        if (idx == 0)  return  0.0 / 16.0;
+        if (idx == 1)  return  8.0 / 16.0;
+        if (idx == 2)  return  2.0 / 16.0;
+        if (idx == 3)  return 10.0 / 16.0;
+        if (idx == 4)  return 12.0 / 16.0;
+        if (idx == 5)  return  4.0 / 16.0;
+        if (idx == 6)  return 14.0 / 16.0;
+        if (idx == 7)  return  6.0 / 16.0;
+        if (idx == 8)  return  3.0 / 16.0;
+        if (idx == 9)  return 11.0 / 16.0;
+        if (idx == 10) return  1.0 / 16.0;
+        if (idx == 11) return  9.0 / 16.0;
+        if (idx == 12) return 15.0 / 16.0;
+        if (idx == 13) return  7.0 / 16.0;
+        if (idx == 14) return 13.0 / 16.0;
+        return 5.0 / 16.0;
+      }
+
+      void main() {
+        vec4 tex = texture2D(tDiffuse, vUv);
+        if (uStrength <= 0.001) {
+          gl_FragColor = tex;
+          return;
+        }
+
+        // Fine 2px ordered Bayer matrix cell so halftone stipple weaves cleanly
+        // into the sculpted 3D nebula filaments without stamping chunky blocks.
+        float cellPx = max(2.0, floor(2.0 * uDpr + 0.5));
+        vec2 cell = floor(gl_FragCoord.xy / cellPx);
+        float b = bayer4(cell);
+        float s = clamp(uStrength, 0.0, 1.5);
+
+        vec3 baseVoid = vec3(0.016, 0.024, 0.043); // #04060b pure deep space
+        vec3 light = max(tex.rgb - baseVoid, vec3(0.0));
+        float luma = dot(light, vec3(0.2126, 0.7152, 0.0722));
+
+        // Gently sample neighbors so we modulate soft nebula/halo gradients
+        // while keeping pinpoint 3D stars, bright orb cores, and synapse lines sharp.
+        vec2 px = cellPx / max(uResolution, vec2(1.0));
+        vec3 blur = (
+          max(texture2D(tDiffuse, vUv + vec2( px.x,  0.0)).rgb - baseVoid, vec3(0.0)) +
+          max(texture2D(tDiffuse, vUv + vec2(-px.x,  0.0)).rgb - baseVoid, vec3(0.0)) +
+          max(texture2D(tDiffuse, vUv + vec2( 0.0,  px.y)).rgb - baseVoid, vec3(0.0)) +
+          max(texture2D(tDiffuse, vUv + vec2( 0.0, -px.y)).rgb - baseVoid, vec3(0.0))
+        ) * 0.25;
+        float blurLuma = dot(blur, vec3(0.2126, 0.7152, 0.0722));
+
+        // Concentrate the Bayer stipple across the nebula wisps and bloom edges,
+        // leaving both pure black space and bright jewel orb cores untouched.
+        float edgeZone = smoothstep(0.006, 0.065, blurLuma) * (1.0 - smoothstep(0.30, 0.72, luma));
+
+        // Balanced 50/50 mixture: sculpted nebula gradients dissolve through a
+        // crisp 2px Bayer halftone step while high-frequency stars/orbs stay razor sharp.
+        float levels = mix(20.0, 7.5, clamp(s * 0.85, 0.0, 1.0));
+        vec3 lifted = clamp(light + vec3((b - 0.5) * (0.145 * s) * edgeZone), 0.0, 1.0);
+        vec3 quant = floor(lifted * levels + 0.5) / levels;
+        vec3 crispDetail = max(light - blur * 1.08, vec3(0.0));
+
+        float blendAmt = clamp(s * 0.72 * edgeZone, 0.0, 0.70);
+        vec3 sculpted = mix(light, quant + crispDetail * 0.95, blendAmt);
+        vec3 outRgb = clamp(baseVoid + sculpted, 0.0, 1.0);
+        gl_FragColor = vec4(outRgb, tex.a);
+      }
+    `,
+  };
+  ditherPass = new ShaderPass(BayerDitherShader);
+  composer.addPass(ditherPass);
+
+  // Align the composer/bloom render targets to the (physical) drawing-buffer
+  // size. UnrealBloomPass is built with CSS-pixel resolution; propagating the
+  // pixelRatio-scaled size keeps the bloom sampling the scene at its true
+  // resolution on the initial frame (before any resize event fires).
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(w, h);
+
+  // Resize handler
+  window.addEventListener('resize', () => {
+    const w2 = window.innerWidth;
+    const h2 = window.innerHeight;
+    camera.aspect = w2 / h2;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w2, h2);
+    composer.setSize(w2, h2);
+    if (ditherPass) {
+      ditherPass.uniforms.uResolution.value.set(w2 * renderer.getPixelRatio(), h2 * renderer.getPixelRatio());
+      ditherPass.uniforms.uDpr.value = renderer.getPixelRatio();
+    }
+    updateHaloScale();
+  });
+}
+
+// ── Build node InstancedMesh ──
+function buildNodes() {
+  const count = nodePositions.length;
+  const geometry = new THREE.SphereGeometry(1, 12, 8);
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+  nodeMesh = new THREE.InstancedMesh(geometry, material, count);
+  nodeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  // We need per-instance color
+  const colorAttr = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+  nodeMesh.instanceColor = colorAttr;
+
+  buildHalo(count);      // radial-gradient glow layer (attrs filled by updateNodeTransforms)
+  updateNodeTransforms();
+
+  scene.add(nodeMesh);
+}
+
+// Additive point-sprite halo behind the solid spheres. A soft radial gradient
+// (bright core → transparent rim, computed in the fragment shader from
+// gl_PointCoord) turns each flat disc into a small glowing light. Point size is
+// perspective-attenuated in the vertex shader (uScale folds in HALO_MULT and the
+// fov) so a halo's on-screen diameter stays HALO_MULT× its sphere at every zoom.
+// Per-node colour/size are written by updateNodeTransforms, so focus/hover/hide
+// all propagate — an 'off' node simply gets glow 0 and contributes no light.
+function buildHalo(count) {
+  haloGeo = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const n = nodePositions[i];
+    pos[i * 3] = n.x; pos[i * 3 + 1] = n.y; pos[i * 3 + 2] = n.z;
+  }
+  haloGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  haloColorAttr = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+  haloSizeAttr = new THREE.BufferAttribute(new Float32Array(count), 1);
+  haloGeo.setAttribute('aColor', haloColorAttr);
+  haloGeo.setAttribute('aSize', haloSizeAttr);
+
+  haloMat = new THREE.ShaderMaterial({
+    uniforms: { uScale: { value: 1 } },
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute vec3 aColor;
+      attribute float aSize;
+      uniform float uScale;
+      varying vec3 vColor;
+      void main() {
+        vColor = aColor;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(aSize * uScale / max(-mv.z, 1.0), 0.0, 512.0);
+      }
+    `,
+    fragmentShader: `
+      precision mediump float;
+      varying vec3 vColor;
+      void main() {
+        float d = length(gl_PointCoord - vec2(0.5));
+        if (d > 0.5) discard;
+        float a = smoothstep(0.5, 0.0, d);   // 1 at centre → 0 at rim
+        a = pow(a, 2.4);                       // tight bright core, long soft tail
+        gl_FragColor = vec4(vColor, a);        // additive: adds vColor*a
+      }
+    `,
+  });
+  haloPoints = new THREE.Points(haloGeo, haloMat);
+  haloPoints.frustumCulled = false;   // one geometry spans the whole graph
+  updateHaloScale();
+  scene.add(haloPoints);
+}
+
+// uScale converts a node's world size to point-sprite pixels: sphere on-screen
+// diameter = size·H/(tan(fov/2)·z), so uScale = HALO_MULT·H/tan(fov/2) makes
+// gl_PointSize = size·uScale/z land at HALO_MULT× that. H is the physical
+// drawing-buffer height (already ×pixelRatio), so the halo scales with dpr too.
+function updateHaloScale() {
+  if (!haloMat || !renderer || !camera) return;
+  const fovY = camera.fov * Math.PI / 180;
+  haloMat.uniforms.uScale.value = HALO_MULT * renderer.domElement.height / Math.tan(fovY / 2);
+}
+
+// Central visibility predicate shared by nodes, edges and decay rings.
+// ── Focus mode (click an orb → spotlight its 1-hop network) ──
+// focusSet = selected id + its graphology neighbors; importance = neighbor degree
+// (edges carry no weight in graph.json, so degree is the fallback signal). While
+// focus is active, out-of-network orbs lose their glow (flat dots, modest fade),
+// out-of-network edges fade, and flow packets animate ONLY within the network.
+let focusNode = null;
+let focusSet = null;                 // Set<id> or null when no focus
+let focusImportance = {};            // neighborId -> 0..1 (normalized degree)
+
+function setFocus(nodeId) {
+  focusNode = nodeId;
+  const neigh = (graphologyGraph && graphologyGraph.hasNode(nodeId))
+    ? graphologyGraph.neighbors(nodeId) : [];
+  focusSet = new Set([nodeId, ...neigh]);
+  focusImportance = {};
+  let maxD = 1;
+  neigh.forEach(id => { const d = graphologyGraph.degree(id) || 0; if (d > maxD) maxD = d; });
+  neigh.forEach(id => { focusImportance[id] = (graphologyGraph.degree(id) || 0) / maxD; });
+  applyFocus();
+}
+function clearFocus() {
+  if (!focusSet) return;
+  focusNode = null; focusSet = null; focusImportance = {};
+  applyFocus();
+}
+function applyFocus() {
+  updateNodeTransforms();
+  updateEdgeVisibility();
+  rebuildFocusPulse();
+}
+
+// Returns {hide, dim}. Filters combine with AND; expired nodes dim (not hide)
+// while freshnessFilter is 'all' (item 5).
+function nodeVis(n) {
+  if (hiddenCategories.has(n.cat)) return { hide: true, dim: false };
+  // Match the health-panel stat: orphan == a NOTE with no edges.
+  if (orphansOnly && (n.degree > 0 || n.cat === 'personality' || n.cat === 'skills'))
+    return { hide: true, dim: false };
+  if (timelineActive && n.created &&
+      new Date(n.created).getTime() > timelineCutoff) return { hide: true, dim: false };
+  if (freshnessFilter === 'expiring' && n.expiry !== 'expiring') return { hide: true, dim: false };
+  if (freshnessFilter === 'expired' && n.expiry !== 'expired') return { hide: true, dim: false };
+  let dim = false;
+  if (searchQuery && !searchMatches.has(n.id)) dim = true;
+  if (freshnessFilter === 'all' && n.expiry === 'expired') dim = true;
+  return { hide: false, dim };
+}
+
+// Damped zoom (item 3): pure perspective grows apparent size ∝ 1/distance.
+// We temper it to ∝ 1/distance^ALPHA so orbs grow SUBLINEARLY on approach (the
+// structure stays readable when you dolly in) and shrink but stay visible on
+// dolly-out. Implemented as a world-size factor (distance/framing)^(1-ALPHA)
+// applied to every instance, recomputed only when the camera distance changes.
+const ZOOM_ALPHA = 0.55;   // 0 = fixed screen size, 1 = raw perspective; 0.5-0.6 reads best
+function zoomDampFactor() {
+  const d = camera.position.length();
+  return Math.pow(Math.max(d, 1) / Math.max(sceneCamDist, 1), 1 - ZOOM_ALPHA);
+}
+
+// ── User display controls (persisted taste knobs) ──
+// Multipliers layered on top of the tuned defaults: orb (size), glow (bloom
+// strength), edge (line opacity), dither (ordered 4x4 Bayer grain).
+const DISPLAY_DEFAULTS = { orb: 1, glow: 1, edge: 1, dither: 0.60 };
+let bloomPass = null;                 // set in initScene; strength driven by display.glow
+let ditherPass = null;                // set in initScene; ordered 4x4 Bayer pass
+// Dev tuning overrides (?bloom= / ?halo=) — used by the dpr-matrix harness to
+// converge the glow at dpr 2; absent in normal use so defaults apply.
+const _qs = new URLSearchParams(location.search);
+const _qnum = (k, d) => { const v = parseFloat(_qs.get(k)); return Number.isFinite(v) ? v : d; };
+const BLOOM_STRENGTH = _qnum('bloom', 0.24);   // dpr-1 reference; ÷√pixelRatio, ×display.glow
+const HALO_MULT = _qnum('halo', 2.4);          // halo glow diameter ÷ solid-orb diameter
+const EDGE_BASE_OPACITY = 0.10;       // dpr-1 base; ×pixelRatio compensates Retina 1px lines
+function loadDisplay() {
+  try { return { ...DISPLAY_DEFAULTS, ...(JSON.parse(localStorage.getItem('nv-display') || '{}')) }; }
+  catch (e) { return { ...DISPLAY_DEFAULTS }; }
+}
+let display = loadDisplay();
+function saveDisplay() { try { localStorage.setItem('nv-display', JSON.stringify(display)); } catch (e) {} }
+function edgeOpacity() {
+  return EDGE_BASE_OPACITY * (renderer ? renderer.getPixelRatio() : 1) * display.edge;
+}
+// Apply the current display settings live (no relayout).
+function applyDisplay() {
+  updateNodeTransforms();                                   // orb scale
+  if (bloomPass) bloomPass.strength = (BLOOM_STRENGTH / Math.sqrt(renderer.getPixelRatio())) * display.glow;
+  if (edgeLines) edgeLines.material.opacity = edgeOpacity();
+  if (ditherPass) ditherPass.uniforms.uStrength.value = display.dither;
+}
+
+// Wire the Display panel sliders to the persisted `display` state (item 2).
+function setupDisplayPanel() {
+  const gear = document.getElementById('display-gear');
+  const panel = document.getElementById('display-panel');
+  gear.addEventListener('click', () => panel.classList.toggle('open'));
+  const rows = [
+    { key: 'orb', el: 'dp-orb', lab: 'dp-orb-v' },
+    { key: 'glow', el: 'dp-glow', lab: 'dp-glow-v' },
+    { key: 'edge', el: 'dp-edge', lab: 'dp-edge-v' },
+    { key: 'dither', el: 'dp-dither', lab: 'dp-dither-v' },
+  ];
+  const sync = () => rows.forEach(r => {
+    document.getElementById(r.el).value = display[r.key];
+    document.getElementById(r.lab).innerHTML = display[r.key].toFixed(display[r.key] < 1 ? 2 : 1) + '&times;';
+  });
+  rows.forEach(r => {
+    document.getElementById(r.el).addEventListener('input', (e) => {
+      display[r.key] = parseFloat(e.target.value);
+      document.getElementById(r.lab).innerHTML = display[r.key].toFixed(display[r.key] < 1 ? 2 : 1) + '&times;';
+      saveDisplay();
+      applyDisplay();
+    });
+  });
+  document.getElementById('dp-reset').addEventListener('click', () => {
+    display = { ...DISPLAY_DEFAULTS };
+    sync(); saveDisplay(); applyDisplay();
+  });
+  sync();
+}
+
+function updateNodeTransforms() {
+  const count = nodePositions.length;
+  const damp = zoomDampFactor();
+  const focusOn = !!focusSet;
+  for (let i = 0; i < count; i++) {
+    const n = nodePositions[i];
+    const { hide, dim } = nodeVis(n);
+    if (hide) {
+      dummyObj.position.set(n.x, n.y, n.z);
+      dummyObj.scale.setScalar(0);
+      dummyObj.updateMatrix();
+      nodeMesh.setMatrixAt(i, dummyObj.matrix);
+      haloSizeAttr.setX(i, 0);
+      haloColorAttr.setXYZ(i, 0, 0, 0);
+      continue;
+    }
+    const inNet = !focusOn || focusSet.has(n.id);
+    let scale = n.size * damp * display.orb;
+    let colorMul;
+    // haloGlow drives the additive halo brightness: it is the 'light on/off'
+    // signal, separate from colorMul (which tints the solid sphere + feeds
+    // bloom). An 'off' node gets glow 0 → no halo → reads flat, which is what
+    // makes focus-mode out-of-network dots recede against the lit network.
+    let haloGlow;
+    if (focusOn && !inNet) {
+      // Out-of-network: flat dot, modest fade, NO glow.
+      scale *= 0.7;
+      colorMul = 0.5;
+      haloGlow = 0;
+    } else if (dim) {
+      // Search-miss / expired: strong de-emphasis (filters compose on top).
+      scale *= 0.4;
+      colorMul = 0.10;
+      haloGlow = 0.05;
+    } else {
+      // Normal, or in the focused network: glow (intensity >1 feeds the bloom,
+      // hue preserved). Selected orb brightest; neighbors by connection importance.
+      let intensity = 1.0;
+      if (focusOn) {
+        if (n.id === focusNode) { intensity += 1.4; scale *= 1.2; }
+        else intensity += 0.5 + (focusImportance[n.id] || 0) * 1.3;
+      }
+      if (n.heat > 0) intensity += n.heat * 1.2;
+      colorMul = intensity;
+      haloGlow = 0.75 * intensity;
+    }
+    if (i === hoveredNodeIdx) { scale *= 1.3; colorMul += 0.7; haloGlow += 0.6; }
+
+    dummyObj.position.set(n.x, n.y, n.z);
+    dummyObj.scale.setScalar(scale);
+    dummyObj.updateMatrix();
+    nodeMesh.setMatrixAt(i, dummyObj.matrix);
+
+    // Base category colour used for both layers: sphere = base×colorMul,
+    // halo = base×haloGlow (clamped so dense additive overlaps don't white out).
+    tempColor.set(COLORS[n.cat] || 0x565f89);
+    const br = tempColor.r, bg = tempColor.g, bb = tempColor.b;
+    nodeMesh.instanceColor.setXYZ(i, br * colorMul, bg * colorMul, bb * colorMul);
+    const g = Math.min(haloGlow, 2.4);
+    haloSizeAttr.setX(i, scale);
+    haloColorAttr.setXYZ(i, br * g, bg * g, bb * g);
+  }
+  nodeMesh.instanceMatrix.needsUpdate = true;
+  nodeMesh.instanceColor.needsUpdate = true;
+  haloColorAttr.needsUpdate = true;
+  haloSizeAttr.needsUpdate = true;
+}
+
+// ── Build edges as LineSegments ──
+function buildEdges() {
+  const positions = new Float32Array(edgeData.length * 6); // 2 vertices * 3 components
+  const colors = new Float32Array(edgeData.length * 6);
+
+  for (let i = 0; i < edgeData.length; i++) {
+    const e = edgeData[i];
+    const s = nodePositions[e.sourceIdx];
+    const t = nodePositions[e.targetIdx];
+
+    const i6 = i * 6;
+    positions[i6    ] = s.x;
+    positions[i6 + 1] = s.y;
+    positions[i6 + 2] = s.z;
+    positions[i6 + 3] = t.x;
+    positions[i6 + 4] = t.y;
+    positions[i6 + 5] = t.z;
+
+    // Very subtle white
+    colors[i6    ] = 0.4;
+    colors[i6 + 1] = 0.4;
+    colors[i6 + 2] = 0.5;
+    colors[i6 + 3] = 0.4;
+    colors[i6 + 4] = 0.4;
+    colors[i6 + 5] = 0.5;
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const material = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    // Raised from 0.04 so the filament web reads as the PRIMARY structure (the
+    // delicate-galaxy target). ×pixelRatio compensates Retina's 1-physical-px
+    // lines; the "Edge visibility" slider multiplies on top.
+    opacity: edgeOpacity(),
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  edgeLines = new THREE.LineSegments(geometry, material);
+  scene.add(edgeLines);
+}
+
+// ── Background stars ──
+function buildStars() {
+  const starCount = 3600;
+  const positions = new Float32Array(starCount * 3);
+  const colors = new Float32Array(starCount * 3);
+
+  for (let i = 0; i < starCount; i++) {
+    // Scatter in a deep 3D spherical shell for true cosmic parallax when orbiting
+    const r = Math.max(sceneCamDist * 1.4, 1800) + Math.random() * 8200;
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    positions[i * 3    ] = r * Math.sin(phi) * Math.cos(theta);
+    positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+    positions[i * 3 + 2] = r * Math.cos(phi);
+
+    // Realistic astronomical starlight palette: cool white, pale sapphire, rare warm gold
+    const brightness = 0.28 + Math.pow(Math.random(), 1.6) * 0.72;
+    const tint = Math.random();
+    if (tint > 0.88) {
+      colors[i * 3    ] = brightness;
+      colors[i * 3 + 1] = brightness * 0.92;
+      colors[i * 3 + 2] = brightness * 0.78;
+    } else if (tint > 0.45) {
+      colors[i * 3    ] = brightness * 0.82;
+      colors[i * 3 + 1] = brightness * 0.91;
+      colors[i * 3 + 2] = brightness;
+    } else {
+      colors[i * 3    ] = brightness * 0.94;
+      colors[i * 3 + 1] = brightness * 0.96;
+      colors[i * 3 + 2] = brightness;
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const material = new THREE.PointsMaterial({
+    size: 2.4,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.82,
+    depthWrite: false,
+    sizeAttenuation: true,
+    blending: THREE.AdditiveBlending,
+  });
+
+  starPoints = new THREE.Points(geometry, material);
+  scene.add(starPoints);
+}
+
+// ── Pulse particles for recently-used paths ──
+// Packet speed is a FRACTION of edge length per second, so it is world-scale
+// independent (a packet crosses any edge in ~4-6s regardless of length — no
+// crawl/teleport at the ±620 scale). PACKET_SIZE is world units (sizeAttenuation)
+// and was bumped from the legacy 3 so packets read at ±620 (item 4).
+const PACKET_SIZE = 6;
+const PACKET_SPEED_MIN = 0.18, PACKET_SPEED_JITTER = 0.22;
+
+function disposePulse() {
+  if (pulsePoints) {
+    scene.remove(pulsePoints);
+    pulsePoints.geometry.dispose();
+    pulsePoints.material.dispose();
+    pulsePoints = null;
+  }
+  pulseParticles = [];
+  pulseEdges = [];
+}
+
+// Build the flow-packet layer for a given set of edge indices (one packet per
+// edge, capped). Reused by the default recently-used view and by focus mode.
+function buildPulseForEdges(edgeIdxs, cap = 800) {
+  disposePulse();
+  let list = edgeIdxs;
+  if (list.length > cap) {
+    list = list.slice();
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    list.length = cap;
+  }
+  pulseEdges = list;
+  const particleCount = list.length;
+  if (particleCount === 0) return;
+
+  const positions = new Float32Array(particleCount * 3);
+  const colors = new Float32Array(particleCount * 3);
+  pulseParticles = [];
+  for (let i = 0; i < particleCount; i++) {
+    const eIdx = list[i];
+    const e = edgeData[eIdx];
+    tempColor.set(COLORS[nodePositions[e.sourceIdx].cat] || 0x7aa2f7);
+    colors[i * 3] = tempColor.r;
+    colors[i * 3 + 1] = tempColor.g;
+    colors[i * 3 + 2] = tempColor.b;
+    pulseParticles.push({
+      edgeIdx: eIdx,
+      progress: Math.random(),
+      speed: PACKET_SPEED_MIN + Math.random() * PACKET_SPEED_JITTER,
+    });
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const material = new THREE.PointsMaterial({
+    size: PACKET_SIZE,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    sizeAttenuation: true,
+    blending: THREE.AdditiveBlending,
+  });
+  pulsePoints = new THREE.Points(geometry, material);
+  scene.add(pulsePoints);
+}
+
+// Default (no focus): packets on edges with a recently-used endpoint.
+function buildPulseParticles() {
+  const recentIds = new Set();
+  nodePositions.forEach(n => {
+    const data = nodeDataMap[n.id];
+    if (data && data.last_useful && daysSince(data.last_useful) <= 7) recentIds.add(n.id);
+  });
+  const idxs = [];
+  edgeData.forEach((e, idx) => {
+    if (recentIds.has(e.source) || recentIds.has(e.target)) idxs.push(idx);
+  });
+  buildPulseForEdges(idxs, 600);
+}
+
+// Focus (item 1): packets animate ONLY within the selected network — edges with
+// BOTH endpoints in the focus set. When focus clears, restore the default view.
+function rebuildFocusPulse() {
+  if (!focusSet) { buildPulseParticles(); return; }
+  const idxs = [];
+  for (let i = 0; i < edgeData.length; i++) {
+    const e = edgeData[i];
+    if (focusSet.has(e.source) && focusSet.has(e.target)) idxs.push(i);
+  }
+  buildPulseForEdges(idxs, 1200);
+}
+
+// ── Voronoi-style Nebula: sculpted filamentous cosmic gas clouds per spatial cell ──
+function buildNebulae() {
+  // Build 3 deterministic procedural filamentous cloud textures (multi-octave
+  // wispy cosmic gas with internal dark dust lanes — far richer and crisper
+  // than a uniform circular gaussian blob).
+  function makeCloudTexture(seed) {
+    const texSize = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = texSize;
+    canvas.height = texSize;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(texSize, texSize);
+    const d = img.data;
+    const hash = (x, y) => {
+      const h = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
+      return h - Math.floor(h);
+    };
+    const vnoise = (x, y) => {
+      const ix = Math.floor(x), iy = Math.floor(y);
+      const fx = x - ix, fy = y - iy;
+      const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+      const a = hash(ix, iy), b = hash(ix + 1, iy);
+      const c = hash(ix, iy + 1), e = hash(ix + 1, iy + 1);
+      return a + (b - a) * ux + (c - a) * uy + (a - b - c + e) * ux * uy;
+    };
+    const fbm = (x, y) => (
+      0.52 * vnoise(x, y) +
+      0.27 * vnoise(x * 2.05 + 3.1, y * 2.05 - 1.7) +
+      0.14 * vnoise(x * 4.15 - 2.4, y * 4.15 + 5.2) +
+      0.07 * vnoise(x * 8.3 + 1.3, y * 8.3 - 4.1)
+    );
+    for (let py = 0; py < texSize; py++) {
+      const ny = (py / texSize) * 2 - 1;
+      for (let px = 0; px < texSize; px++) {
+        const nx = (px / texSize) * 2 - 1;
+        const r = Math.hypot(nx, ny);
+        if (r >= 1.0) continue;
+        // Warp the radial envelope so clouds form irregular cosmic tendrils
+        // rather than a uniform circular disc boundary.
+        const rWarped = r + (fbm(nx * 1.9 + 5.2, ny * 1.9 - 3.7) - 0.5) * 0.44;
+        if (rWarped >= 0.96) continue;
+        // Domain-warped cosmic filament density
+        const wx = nx * 2.8 + (fbm(nx * 2.3 + 1.4, ny * 2.3 - 0.8) - 0.5) * 1.55;
+        const wy = ny * 2.8 + (fbm(nx * 2.3 - 2.1, ny * 2.3 + 1.9) - 0.5) * 1.55;
+        const n = fbm(wx + 4.0, wy + 4.0);
+        // Sculpted filaments: dark dust lanes + crisp luminous ridges
+        const filament = Math.pow(Math.max(0, (n - 0.34) / 0.66), 1.65);
+        const radial = Math.pow(Math.max(0, 1.0 - rWarped / 0.96), 1.85);
+        const alpha = Math.min(1, filament * radial * 2.05);
+        const idx = (py * texSize + px) * 4;
+        d[idx] = 255; d[idx + 1] = 255; d[idx + 2] = 255;
+        d[idx + 3] = Math.round(alpha * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return new THREE.CanvasTexture(canvas);
+  }
+  const cloudTextures = [makeCloudTexture(1.3), makeCloudTexture(4.7), makeCloudTexture(9.2)];
+  let cloudIdx = 0;
+
+  // Voronoi nebula: k-means subclusters per category as Voronoi seeds.
+  // Each subcluster gets a sprite at its local centroid, creating
+  // organic regions that follow the actual node distribution.
+  const catNodes = {}; // cat -> [{x,y,z}, ...]
+
+  for (let i = 0; i < nodePositions.length; i++) {
+    const n = nodePositions[i];
+    if (!catNodes[n.cat]) catNodes[n.cat] = [];
+    catNodes[n.cat].push({ x: n.x, y: n.y, z: n.z });
+  }
+
+  const nebulaGroup = new THREE.Group();
+  nebulaGroup.renderOrder = -1;
+
+  const minCatSize = nodePositions.length < 300 ? 4 : 10;
+  const minClusterSize = nodePositions.length < 300 ? 3 : 6;
+  const maxNebulaOpacity = nodePositions.length < 300 ? 0.115 : 0.036;
+
+  for (const [cat, nodes] of Object.entries(catNodes)) {
+    if (nodes.length < minCatSize) continue;
+
+    const catColor = COLORS[cat] || 0x565f89;
+
+    // Simple k-means: split each category into subclusters (k = sqrt(count)/3, min 1, max 8)
+    const k = Math.max(1, Math.min(8, Math.round(Math.sqrt(nodes.length) / 3)));
+
+    // Initialize centroids by sampling evenly from nodes
+    const centroids = [];
+    for (let i = 0; i < k; i++) {
+      const idx = Math.floor(i * nodes.length / k);
+      centroids.push({ x: nodes[idx].x, y: nodes[idx].y, z: nodes[idx].z, members: [] });
+    }
+
+    // 5 iterations of k-means assignment
+    for (let iter = 0; iter < 5; iter++) {
+      centroids.forEach(c => c.members = []);
+      for (const n of nodes) {
+        let bestDist = Infinity, bestIdx = 0;
+        for (let ci = 0; ci < centroids.length; ci++) {
+          const d = (n.x - centroids[ci].x) ** 2 + (n.y - centroids[ci].y) ** 2;
+          if (d < bestDist) { bestDist = d; bestIdx = ci; }
+        }
+        centroids[bestIdx].members.push(n);
+      }
+      // Update centroids
+      for (const c of centroids) {
+        if (c.members.length === 0) continue;
+        c.x = c.members.reduce((a, n) => a + n.x, 0) / c.members.length;
+        c.y = c.members.reduce((a, n) => a + n.y, 0) / c.members.length;
+        c.z = c.members.reduce((a, n) => a + n.z, 0) / c.members.length;
+      }
+    }
+
+    // Create one sprite per subcluster
+    for (const c of centroids) {
+      // Skip tiny clusters to keep overlapping sprites from washing out the view.
+      if (c.members.length < minClusterSize) continue;
+
+      // Spread = std dev of this subcluster
+      const sdX = Math.sqrt(c.members.reduce((a, n) => a + (n.x - c.x) ** 2, 0) / c.members.length);
+      const sdY = Math.sqrt(c.members.reduce((a, n) => a + (n.y - c.y) ** 2, 0) / c.members.length);
+      const spread = sdX + sdY;
+
+      const spriteSize = spread * 2.9;
+      const opacity = Math.min(maxNebulaOpacity, (nodePositions.length < 300 ? 0.036 : 0.0036) * Math.sqrt(c.members.length));
+
+      const texIndex = cloudIdx++;
+      const mat = new THREE.SpriteMaterial({
+        map: cloudTextures[texIndex % cloudTextures.length],
+        rotation: (texIndex * 1.31) % (Math.PI * 2),
+        color: catColor,
+        transparent: true,
+        opacity: opacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      const sprite = new THREE.Sprite(mat);
+      // Slight elliptical aspect & subtle offset prevent stacked concentric circles
+      // so category nebulae sweep organically around the 3D constellation.
+      const aspectX = 0.92 + 0.34 * ((texIndex % 3) / 2);
+      const aspectY = 0.74 + 0.32 * (((texIndex + 1) % 3) / 2);
+      const offAngle = texIndex * 2.39996;
+      const offR = spread * 0.14;
+      sprite.position.set(
+        c.x + Math.cos(offAngle) * offR,
+        c.y + Math.sin(offAngle) * offR,
+        c.z - 12
+      );
+      sprite.scale.set(spriteSize * aspectX, spriteSize * aspectY, 1);
+      nebulaGroup.add(sprite);
+    }
+  }
+
+  scene.add(nebulaGroup);
+}
+
+function updatePulseParticles(dt) {
+  if (!pulsePoints || pulseParticles.length === 0) return;
+
+  const posArr = pulsePoints.geometry.attributes.position.array;
+
+  for (let i = 0; i < pulseParticles.length; i++) {
+    const p = pulseParticles[i];
+    p.progress += p.speed * dt;
+    if (p.progress > 1) p.progress -= 1;
+
+    const e = edgeData[p.edgeIdx];
+    const s = nodePositions[e.sourceIdx];
+    const t = nodePositions[e.targetIdx];
+
+    const t2 = p.progress;
+    posArr[i * 3    ] = s.x + (t.x - s.x) * t2;
+    posArr[i * 3 + 1] = s.y + (t.y - s.y) * t2;
+    posArr[i * 3 + 2] = s.z + (t.z - s.z) * t2;
+  }
+
+  pulsePoints.geometry.attributes.position.needsUpdate = true;
+}
+
+// ── Raycasting ──
+function onMouseMove(event) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+  raycaster.setFromCamera(mouse, camera);
+  const intersects = raycaster.intersectObject(nodeMesh);
+
+  const tooltip = document.getElementById('tooltip');
+  let newHoveredIdx = -1;
+
+  if (intersects.length > 0) {
+    newHoveredIdx = intersects[0].instanceId;
+  }
+
+  if (newHoveredIdx !== hoveredNodeIdx) {
+    hoveredNodeIdx = newHoveredIdx;
+    updateNodeTransforms();
+
+    if (hoveredNodeIdx >= 0) {
+      const n = nodePositions[hoveredNodeIdx];
+      const data = nodeDataMap[n.id];
+      const cat = CATEGORY_LABELS[n.cat] || n.cat;
+      tooltip.innerHTML = `<span style="color:${COLORS_HEX[n.cat] || '#888'}">${escapeHtml(String(cat))}</span> &middot; ${escapeHtml(String(data.label || ''))}`;
+      tooltip.style.display = 'block';
+      renderer.domElement.style.cursor = 'pointer';
+    } else {
+      tooltip.style.display = 'none';
+      renderer.domElement.style.cursor = 'default';
+    }
+  }
+
+  if (tooltip.style.display === 'block') {
+    tooltip.style.left = (event.clientX + 14) + 'px';
+    tooltip.style.top = (event.clientY - 10) + 'px';
+  }
+}
+
+function onClick(event) {
+  // Only handle left click
+  if (event.button !== 0) return;
+
+  raycaster.setFromCamera(mouse, camera);
+  const intersects = raycaster.intersectObject(nodeMesh);
+
+  if (intersects.length > 0) {
+    const idx = intersects[0].instanceId;
+    const n = nodePositions[idx];
+    openDetail(n.id);
+    panToNode(n.id);
+  } else {
+    closeDetail();
+  }
+}
+
+// ── Text helpers (note-body rendering treats note content as UNTRUSTED) ──
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function fmtDate(s) {
+  if (!s) return '';
+  const d = new Date(s);
+  return isNaN(d) ? String(s).slice(0, 10) : d.toISOString().slice(0, 10);
+}
+function relativeTime(iso) {
+  const t = new Date(iso).getTime();
+  if (isNaN(t)) return 'unknown';
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'just now';
+  const m = s / 60; if (m < 60) return Math.round(m) + 'm ago';
+  const h = m / 60; if (h < 24) return Math.round(h) + 'h ago';
+  const d = h / 24; if (d < 30) return Math.round(d) + 'd ago';
+  const mo = d / 30; if (mo < 12) return Math.round(mo) + 'mo ago';
+  return Math.round(mo / 12) + 'y ago';
+}
+// Minimal, XSS-safe markdown: HTML is escaped FIRST, then a whitelist of block
+// and inline transforms INSERT known-safe tags. Links only survive with an
+// http(s) scheme (javascript:/data: are dropped to plain text).
+function inlineMd(s) {
+  const codes = [];
+  s = s.replace(/`([^`]+)`/g, (m, c) => { codes.push(c); return '<x-code-' + (codes.length - 1) + '>'; });
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, txt, url) =>
+    /^https?:\/\//i.test(url)
+      ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${txt}</a>`
+      : txt);
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^\w])_([^_]+)_/g, '$1<em>$2</em>');
+  s = s.replace(/<x-code-(\d+)>/g, (m, i) => `<code>${codes[+i]}</code>`);
+  return s;
+}
+function renderMarkdownSafe(raw) {
+  if (raw == null) return '';
+  const lines = escapeHtml(String(raw)).split(/\r?\n/);
+  let html = '', inCode = false, inList = false, para = [];
+  const flushPara = () => { if (para.length) { html += '<p>' + inlineMd(para.join(' ')) + '</p>'; para = []; } };
+  const flushList = () => { if (inList) { html += '</ul>'; inList = false; } };
+  for (const line of lines) {
+    if (/^```/.test(line)) {
+      if (!inCode) { flushPara(); flushList(); html += '<pre><code>'; inCode = true; }
+      else { html += '</code></pre>'; inCode = false; }
+      continue;
+    }
+    if (inCode) { html += line + '\n'; continue; }
+    if (/^\s*$/.test(line)) { flushPara(); flushList(); continue; }
+    let m;
+    if ((m = line.match(/^(#{1,3})\s+(.*)$/))) { flushPara(); flushList(); const l = m[1].length; html += `<h${l}>` + inlineMd(m[2]) + `</h${l}>`; continue; }
+    if ((m = line.match(/^\s*[-*]\s+(.*)$/))) { flushPara(); if (!inList) { html += '<ul>'; inList = true; } html += '<li>' + inlineMd(m[1]) + '</li>'; continue; }
+    // NB: escapeHtml has already turned a leading '>' into '&gt;'.
+    if ((m = line.match(/^\s*&gt;\s?(.*)$/))) { flushPara(); flushList(); html += '<blockquote>' + inlineMd(m[1]) + '</blockquote>'; continue; }
+    para.push(line);
+  }
+  if (inCode) html += '</code></pre>';
+  flushPara(); flushList();
+  return html;
+}
+
+// ── Note reader panel (item 3) ──
+function openDetail(nodeId) {
+  const data = nodeDataMap[nodeId];
+  if (!data) return;
+  selectedNode = nodeId;
+
+  const color = COLORS_HEX[data.type] || '#565f89';
+  const catLabel = CATEGORY_LABELS[data.type] || data.type;
+
+  document.getElementById('detail-title').textContent = data.label;
+
+  const expiry = nodeExpiryState(data.valid_until);
+  let badges = `<span class="badge" style="background:${color}20;color:${color}">${escapeHtml(catLabel)}</span>`;
+  if (expiry === 'expired') badges += '<span class="perish-badge expired">expired</span>';
+  else if (expiry === 'expiring') badges += '<span class="perish-badge expiring">expiring soon</span>';
+  else if (expiry === 'fresh') badges += '<span class="perish-badge fresh">valid</span>';
+  document.getElementById('detail-badges').innerHTML = badges;
+
+  const realConns = (graphologyGraph && graphologyGraph.hasNode(nodeId))
+    ? graphologyGraph.degree(nodeId) : data.connections;
+  let metaHTML = '';
+  if (data.created) metaHTML += `<span class="meta-item">Created <b>${escapeHtml(fmtDate(data.created))}</b></span>`;
+  if (data.valid_until) {
+    const vc = expiry === 'expired' ? '#f7768e' : expiry === 'expiring' ? '#f7b955' : 'rgba(224,224,230,0.75)';
+    metaHTML += `<span class="meta-item">Valid until <b style="color:${vc}">${escapeHtml(fmtDate(data.valid_until))}</b></span>`;
+  }
+  metaHTML += `<span class="meta-item">Strength <b>${escapeHtml(String(data.strength))}</b></span>`;
+  metaHTML += `<span class="meta-item">Connections <b>${realConns}</b></span>`;
+  if (data.use_count != null) metaHTML += `<span class="meta-item">Tool uses <b>${data.use_count}</b></span>`;
+  document.getElementById('detail-meta').innerHTML = metaHTML;
+
+  document.getElementById('detail-tags').innerHTML =
+    (data.tags || []).map(t => `<span class="tag">${escapeHtml(String(t))}</span>`).join('');
+
+  const bodyEl = document.getElementById('detail-body');
+  bodyEl.innerHTML = '<span class="muted">Loading note...</span>';
+  fetchNoteBody(nodeId, bodyEl);
+  fetchNoteUsage(nodeId);
+
+  renderConnections(nodeId);
+
+  closeReviewDrawer();
+  const detailEl = document.getElementById('detail');
+  detailEl.scrollTop = 0;
+  detailEl.inert = false;
+  detailEl.removeAttribute('aria-hidden');
+  detailEl.classList.add('open');
+  setFocus(nodeId);   // spotlight this node's 1-hop network (also re-renders)
+}
+
+async function openDetachedNoteDetail(nodeId, fallbackMeta) {
+  selectedNode = nodeId;
+  closeReviewDrawer();
+  clearFocus();
+  const detailEl = document.getElementById('detail');
+  const titleEl = document.getElementById('detail-title');
+  const badgesEl = document.getElementById('detail-badges');
+  const metaEl = document.getElementById('detail-meta');
+  const tagsEl = document.getElementById('detail-tags');
+  const bodyEl = document.getElementById('detail-body');
+  const connEl = document.getElementById('detail-connections');
+
+  const meta = fallbackMeta || {};
+  const renderMetaHeader = (src) => {
+    const cat = src.category || meta.category || 'general';
+    const color = COLORS_HEX[cat] || '#565f89';
+    const catLabel = CATEGORY_LABELS[cat] || prettyCat(cat);
+    titleEl.textContent = src.title || meta.title || nodeId;
+    let badges = `<span class="badge" style="background:${escapeHtml(color)}20;color:${escapeHtml(color)}">${escapeHtml(catLabel)}</span>`;
+    const revStatus = String(src.review_status || meta.review_status || 'approved').toLowerCase();
+    if (revStatus === 'pending') badges += '<span class="perish-badge expiring">pending review</span>';
+    else if (revStatus === 'rejected') badges += '<span class="perish-badge expired">rejected</span>';
+    badgesEl.innerHTML = badges;
+    let mHtml = '';
+    if (src.created_at) mHtml += `<span class="meta-item">Created <b>${escapeHtml(fmtDate(src.created_at))}</b></span>`;
+    if (src.provenance) mHtml += `<span class="meta-item">By <b>${escapeHtml(src.provenance)}</b></span>`;
+    if (src.reviewed_by) mHtml += `<span class="meta-item">Reviewed by <b>${escapeHtml(src.reviewed_by)}</b></span>`;
+    if (src.retract_reason) mHtml += `<span class="meta-item">Reason <b>${escapeHtml(src.retract_reason)}</b></span>`;
+    metaEl.innerHTML = mHtml;
+    const tags = Array.isArray(src.tags) ? src.tags : [];
+    tagsEl.innerHTML = tags.map(t => `<span class="tag">${escapeHtml(String(t))}</span>`).join('');
+  };
+
+  renderMetaHeader(meta);
+  bodyEl.innerHTML = '<span class="muted">Loading full note...</span>';
+  connEl.innerHTML = '';
+
+  detailEl.scrollTop = 0;
+  detailEl.inert = false;
+  detailEl.removeAttribute('aria-hidden');
+  detailEl.classList.add('open');
+
+  fetchNoteUsage(nodeId);
+  if (noteAbort) noteAbort.abort();
+  noteAbort = new AbortController();
+  const reqFor = nodeId;
+  try {
+    let resp = await authFetch('/viewer-review/notes/' + encodeURIComponent(nodeId), {
+      signal: noteAbort.signal,
+    });
+    if (!resp || selectedNode !== reqFor) return;
+    if ((resp.status === 404 || resp.status === 405) && String(meta.review_status || '').toLowerCase() !== 'rejected') {
+      resp = await authFetch('/viewer-note/' + encodeURIComponent(nodeId) + '?include_pending=true', {
+        signal: noteAbort.signal,
+      });
+      if (!resp || selectedNode !== reqFor) return;
+    }
+    if (!resp.ok) {
+      if (meta.snippet) {
+        bodyEl.innerHTML = renderMarkdownSafe(meta.snippet)
+          + `<p class="muted" style="margin-top:10px">Full note unavailable (${resp.status}); showing queue preview.</p>`;
+      } else {
+        bodyEl.innerHTML = `<span class="muted">Note unavailable (${resp.status}).</span>`;
+      }
+      return;
+    }
+    const note = await resp.json();
+    if (selectedNode !== reqFor) return;
+    renderMetaHeader(note);
+    bodyEl.innerHTML = renderMarkdownSafe(note.body || '') || '<span class="muted">Empty note.</span>';
+  } catch (err) {
+    if (err.name !== 'AbortError' && selectedNode === reqFor) {
+      if (meta.snippet) {
+        bodyEl.innerHTML = renderMarkdownSafe(meta.snippet)
+          + '<p class="muted" style="margin-top:10px">Full note unavailable (offline); showing queue preview.</p>';
+      } else {
+        bodyEl.innerHTML = '<span class="muted">Note unavailable (offline).</span>';
+      }
+    }
+  }
+}
+
+function showToast(msg) {
+  const el = document.getElementById('nv-toast');
+  if (!el) return;
+  el.textContent = String(msg || '');
+  el.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+async function fetchNoteUsage(nodeId) {
+  const el = document.getElementById('detail-provenance');
+  if (!el) return;
+  if (usageAbort) usageAbort.abort();
+  usageAbort = new AbortController();
+  const reqFor = nodeId;
+  el.classList.remove('visible');
+  el.innerHTML = '';
+  try {
+    const resp = await authFetch('/viewer-review/notes/' + encodeURIComponent(nodeId) + '/usage?days=90', {
+      signal: usageAbort.signal,
+    });
+    if (!resp || !resp.ok || selectedNode !== reqFor) return;
+    const data = await resp.json();
+    if (selectedNode !== reqFor) return;
+
+    const note = data.note || {};
+    const recalls = data.recalls || {};
+    const outcomes = data.outcomes || {};
+    const links = data.links || {};
+    const byAgent = recalls.by_agent || {};
+    const agentEntries = Object.entries(byAgent);
+    const totalRecalls = Number(recalls.total || 0);
+    const prov = note.provenance || 'unknown';
+    const revStatus = String(note.review_status || 'approved').toLowerCase();
+
+    let agentHtml = '';
+    if (agentEntries.length) {
+      agentHtml = ' -> Recalled by ' + agentEntries
+        .map(([ag, cnt]) => `<span class="agent-tag">${escapeHtml(ag)} (${escapeHtml(String(cnt))})</span>`)
+        .join(' ');
+    } else {
+      agentHtml = ' -> No recalls logged in 90d';
+    }
+
+    const helped = Number(outcomes.helped_count ?? outcomes.helped ?? 0);
+    const hurt = Number(outcomes.hurt_count ?? outcomes.hurt ?? 0);
+    const tokSaved = Number(outcomes.tokens_saved_est || 0);
+    const metrics = [];
+    metrics.push(`<span>Recalls <b>${totalRecalls}</b></span>`);
+    if (helped + hurt > 0) {
+      metrics.push(`<span>Helped <b class="ok">${helped}</b>/${helped + hurt}</span>`);
+    }
+    if (tokSaved > 0) {
+      metrics.push(`<span>Saved <b class="ok">~${tokSaved.toLocaleString()}</b> tok</span>`);
+    }
+    if (revStatus !== 'approved') {
+      metrics.push(`<span>Review <b class="warn">${escapeHtml(revStatus)}</b></span>`);
+    } else if (note.reviewed_by) {
+      metrics.push(`<span>Approved by <b>${escapeHtml(note.reviewed_by)}</b></span>`);
+    }
+
+    const typedLinks = [];
+    (links.outgoing || []).forEach(l => typedLinks.push({ dir: 'out', ...l }));
+    (links.incoming || []).forEach(l => typedLinks.push({ dir: 'in', ...l }));
+    let linksHtml = '';
+    if (typedLinks.length) {
+      linksHtml = '<div class="prov-links">' + typedLinks.slice(0, 8).map(l => {
+        const rel = l.dir === 'in' ? l.relation + ' <-' : l.relation + ' ->';
+        return `<button class="prov-link-btn" type="button" data-id="${escapeHtml(l.note_id)}">`
+          + `<span class="prov-rel">${escapeHtml(rel)}</span>${escapeHtml(l.title || l.note_id)}</button>`;
+      }).join('') + '</div>';
+    }
+
+    const canPromote = (note.category || '').toLowerCase() !== 'skill' && revStatus === 'approved' && !note.retracted_at;
+    const actionsHtml = canPromote
+      ? `<div class="prov-actions"><button class="act-btn skill" type="button" data-action="promote-skill" data-id="${escapeHtml(nodeId)}">Promote to skill</button></div>`
+      : '';
+
+    el.innerHTML =
+      `<div class="prov-header"><span class="prov-eyebrow">Cross-Agent Provenance</span></div>`
+      + `<div class="prov-flow">Saved in <span class="agent-tag">${escapeHtml(prov)}</span>${agentHtml}</div>`
+      + `<div class="prov-metrics">${metrics.join('')}</div>`
+      + linksHtml
+      + actionsHtml;
+    el.classList.add('visible');
+  } catch (err) {
+    if (err.name !== 'AbortError') {
+      el.classList.remove('visible');
+    }
+  }
+}
+
+async function fetchNoteBody(nodeId, bodyEl) {
+  if (noteAbort) noteAbort.abort();
+  noteAbort = new AbortController();
+  const reqFor = nodeId;
+  try {
+    const resp = await authFetch('/viewer-note/' + encodeURIComponent(nodeId), { signal: noteAbort.signal });
+    if (!resp) return;
+    if (selectedNode !== reqFor) return;          // navigated away mid-flight
+    if (resp.status === 404) { bodyEl.innerHTML = '<span class="muted">Note body not found (404).</span>'; return; }
+    if (!resp.ok) { bodyEl.innerHTML = `<span class="muted">Note unavailable (${resp.status}).</span>`; return; }
+    const note = await resp.json();
+    if (selectedNode !== reqFor) return;
+    // note.tags is richer than the graph node's; show it when the node had none
+    if (Array.isArray(note.tags) && note.tags.length && !(nodeDataMap[nodeId].tags || []).length) {
+      document.getElementById('detail-tags').innerHTML =
+        note.tags.map(t => `<span class="tag">${escapeHtml(String(t))}</span>`).join('');
+    }
+    bodyEl.innerHTML = renderMarkdownSafe(note.body || '') || '<span class="muted">Empty note.</span>';
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    if (selectedNode === reqFor) bodyEl.innerHTML = '<span class="muted">Note unavailable (offline).</span>';
+  }
+}
+
+// Backlinks/outlinks from the directed raw-edge maps (item 3). Falls back to
+// undirected graphology neighbors when the edge list has no direction signal.
+function renderConnections(nodeId) {
+  const el = document.getElementById('detail-connections');
+  const section = (label, ids) => {
+    const items = (ids || []).filter(id => nodeDataMap[id])
+      .map(id => ({ id, label: nodeDataMap[id].label, strength: nodeDataMap[id].strength }))
+      .sort((a, b) => b.strength - a.strength);
+    if (!items.length) return '';
+    let s = `<div class="conn-group-label">${label} (${items.length})</div>`;
+    items.slice(0, 30).forEach(n =>
+      s += `<button class="conn-link" data-id="${escapeHtml(n.id)}">${escapeHtml(n.label)}</button>`);
+    if (items.length > 30) s += `<span style="font-size:10px;color:rgba(224,224,230,0.2);margin-left:4px">+${items.length - 30} more</span>`;
+    return s;
+  };
+  let html = section('Backlinks', backlinkMap[nodeId]) + section('Links out', outlinkMap[nodeId]);
+  if (!html) {
+    const neighbors = (graphologyGraph && graphologyGraph.hasNode(nodeId)) ? graphologyGraph.neighbors(nodeId) : [];
+    html = section('Linked notes', neighbors) ||
+      '<div class="conn-group-label">Backlinks (0)</div><span style="font-size:11px;color:rgba(224,224,230,0.2)">No links</span>';
+  }
+  el.innerHTML = html;
+}
+
+function closeDetail() {
+  selectedNode = null;
+  if (noteAbort) noteAbort.abort();
+  if (usageAbort) usageAbort.abort();
+  const provEl = document.getElementById('detail-provenance');
+  if (provEl) { provEl.classList.remove('visible'); provEl.innerHTML = ''; }
+  const detailEl = document.getElementById('detail');
+  if (detailEl) {
+    detailEl.classList.remove('open');
+    detailEl.inert = true;
+    detailEl.setAttribute('aria-hidden', 'true');
+  }
+  clearFocus();   // restore full-graph rendering + default packets
+}
+
+function panToNode(nodeId) {
+  const idx = nodeIndexMap[nodeId];
+  if (idx === undefined) return;
+  const n = nodePositions[idx];
+
+  // Animate camera to look at node position
+  const target = new THREE.Vector3(n.x, n.y, n.z);
+  const startTarget = controls.target.clone();
+  const startPos = camera.position.clone();
+
+  // Compute desired camera position: offset from target along current direction
+  const dir = startPos.clone().sub(startTarget).normalize();
+  const dist = Math.min(camera.position.distanceTo(controls.target), 300);
+  const endPos = target.clone().add(dir.multiplyScalar(dist));
+
+  const duration = 500;
+  const startTime = performance.now();
+
+  function animatePan() {
+    const elapsed = performance.now() - startTime;
+    const t = Math.min(elapsed / duration, 1);
+    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+    controls.target.lerpVectors(startTarget, target, ease);
+    camera.position.lerpVectors(startPos, endPos, ease);
+    controls.update();
+
+    if (t < 1) requestAnimationFrame(animatePan);
+  }
+  requestAnimationFrame(animatePan);
+}
+
+// ── Sidebar ──
+// Deterministic, pleasant color for a category name not in the fixed palette,
+// so unknown/future taxonomy names render consistently (legend + orbs).
+function hashColorHex(name) {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  const hue = h % 360, sat = 58, light = 66;
+  const a = sat / 100 * Math.min(light, 100 - light) / 100;
+  const f = k => {
+    const c = (k + hue / 30) % 12;
+    const v = light / 100 - a * Math.max(-1, Math.min(c - 3, 9 - c, 1));
+    return Math.round(255 * v).toString(16).padStart(2, '0');
+  };
+  return '#' + f(0) + f(8) + f(4);
+}
+// Give every category present in the data a color in BOTH maps up front, so the
+// sidebar legend and the 3D orbs agree even for names not in the fixed palette.
+function ensureCategoryColors(cats) {
+  Object.keys(cats || {}).forEach(cat => {
+    if (COLORS_HEX[cat]) return;
+    const hex = hashColorHex(cat);
+    COLORS_HEX[cat] = hex;
+    COLORS[cat] = parseInt(hex.slice(1), 16);
+  });
+}
+function prettyCat(cat) {
+  return CATEGORY_LABELS[cat] || cat.charAt(0).toUpperCase() + cat.slice(1).replace(/_/g, ' ');
+}
+
+function buildSidebar(categories) {
+  const sidebar = document.getElementById('sidebar');
+  sidebar.innerHTML = '';
+
+  const label = document.createElement('div');
+  label.className = 'sidebar-label';
+  label.textContent = 'Categories';
+  sidebar.appendChild(label);
+
+  // Data-driven legend (item 5): only categories actually present, count-sorted
+  // desc — zero-count rows vanish, new categories appear automatically.
+  Object.entries(categories)
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1])
+    .forEach(([cat, count]) => {
+      const btn = document.createElement('button');
+      btn.className = 'cat-btn';
+      const color = COLORS_HEX[cat] || '#565f89';
+      btn.innerHTML =
+        `<span class="cat-dot" style="background:${escapeHtml(String(color))};color:${escapeHtml(String(color))}"></span>` +
+        escapeHtml(String(prettyCat(cat))) +
+        `<span class="cat-count">${count.toLocaleString()}</span>`;
+      btn.addEventListener('click', () => {
+        if (hiddenCategories.has(cat)) {
+          hiddenCategories.delete(cat);
+          btn.classList.remove('off');
+        } else {
+          hiddenCategories.add(cat);
+          btn.classList.add('off');
+        }
+        refreshFilters();  // nodes + edges + decay rings stay in sync
+      });
+      sidebar.appendChild(btn);
+    });
+
+  // v2 controls: freshness filters, timeline toggle, toolbox legend, health.
+  buildSideControls(sidebar);
+
+  // Stats at bottom
+  const statsDiv = document.createElement('div');
+  statsDiv.className = 'sidebar-stats';
+  const totalNodes = nodePositions.length;
+  const totalEdges = edgeData.length;
+  const avgStr = totalNodes > 0
+    ? (nodePositions.reduce((a, n) => a + n.strength, 0) / totalNodes).toFixed(1)
+    : '--';
+  statsDiv.innerHTML =
+    `<div class="stat-row"><span>Avg strength</span><b>${avgStr}</b></div>` +
+    `<div class="stat-row"><span>Total nodes</span><b>${totalNodes.toLocaleString()}</b></div>` +
+    `<div class="stat-row"><span>Total edges</span><b>${totalEdges.toLocaleString()}</b></div>`;
+  sidebar.appendChild(statsDiv);
+}
+
+// ── v2 sidebar controls (items 4/5/6/7) ──
+let graphMeta = {};
+function buildSideControls(sidebar) {
+  const wrap = document.createElement('div');
+  const hasPerishable = nodePositions.some(n => n.expiry);
+  const hasCreated = nodePositions.some(n => n.created);
+
+  // Freshness filter chips (item 5)
+  if (hasPerishable) {
+    const sec = document.createElement('div');
+    sec.className = 'side-section';
+    sec.innerHTML =
+      '<div class="sidebar-label" style="padding:0 2px 4px">Freshness</div>' +
+      '<div class="chip-row">' +
+      '<span class="chip active" data-fresh="all">All</span>' +
+      '<span class="chip expiring" data-fresh="expiring">Expiring</span>' +
+      '<span class="chip expired" data-fresh="expired">Expired</span>' +
+      '</div>';
+    sec.addEventListener('click', (e) => {
+      const chip = e.target.closest('.chip[data-fresh]');
+      if (!chip) return;
+      freshnessFilter = chip.dataset.fresh;
+      sec.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c === chip));
+      refreshFilters();
+    });
+    wrap.appendChild(sec);
+  }
+
+  // Timeline toggle (item 6)
+  if (hasCreated) {
+    const sec = document.createElement('div');
+    sec.className = 'side-section';
+    sec.innerHTML = '<div class="sidebar-label" style="padding:0 2px 4px">Timeline</div>';
+    const btn = document.createElement('button');
+    btn.className = 'mini-btn';
+    btn.id = 'timeline-toggle';
+    btn.textContent = 'Show growth scrubber';
+    btn.addEventListener('click', () => {
+      const on = !timelineActive;
+      btn.classList.toggle('active', on);
+      btn.textContent = on ? 'Hide growth scrubber' : 'Show growth scrubber';
+      toggleTimeline(on);
+    });
+    sec.appendChild(btn);
+    wrap.appendChild(sec);
+  }
+
+  // Toolbox heat legend (item 4, primary path)
+  if (hasToolboxNodes) {
+    const sec = document.createElement('div');
+    sec.className = 'side-section';
+    sec.innerHTML =
+      '<div class="sidebar-label" style="padding:0 2px 4px">Toolbox heat</div>' +
+      '<div class="legend-note">Tool nodes glow &amp; grow with usage — brighter = more used.</div>';
+    wrap.appendChild(sec);
+  }
+
+  // Health panel (item 7) — collapsible, lazy-loaded on first open
+  const health = document.createElement('div');
+  health.className = 'side-section';
+  const toggle = document.createElement('button');
+  toggle.className = 'side-toggle';
+  toggle.innerHTML = 'Vault Health <span class="chev">&#9654;</span>';
+  const body = document.createElement('div');
+  body.id = 'health-body';
+  body.style.display = 'none';
+  toggle.addEventListener('click', () => {
+    const open = body.style.display === 'none';
+    body.style.display = open ? 'block' : 'none';
+    toggle.classList.toggle('open', open);
+    if (open) loadHealth();
+  });
+  health.appendChild(toggle);
+  health.appendChild(body);
+  wrap.appendChild(health);
+
+  sidebar.appendChild(wrap);
+}
+
+// ── Health panel data (item 7) ──
+async function loadHealth() {
+  if (healthLoaded) return;
+  healthLoaded = true;
+  const body = document.getElementById('health-body');
+  body.innerHTML = '<div class="health-loading">Loading patterns…</div>';
+
+  // Count only unlinked notes. Personality and skill nodes have no edges by design.
+  const orphans = nodePositions.filter(
+    n => n.degree === 0 && n.cat !== 'personality' && n.cat !== 'skills'
+  ).length;
+  let patterns = [], quarantined = null;
+  try {
+    const r = await authFetch('/viewer-patterns/');
+    if (!r) return;
+    if (r.ok) {
+      const j = await r.json();
+      patterns = Array.isArray(j) ? j : (j.patterns || j.top || []);
+      if (!Array.isArray(j) && j.quarantined_count != null) quarantined = j.quarantined_count;
+    }
+  } catch (e) { /* route absent — degrade */ }
+  if (quarantined == null) {
+    try {
+      const rq = await authFetch('/viewer-patterns/quarantined');
+      if (!rq) return;
+      if (rq.ok) { const jq = await rq.json(); quarantined = Array.isArray(jq) ? jq.length : (jq.count || 0); }
+    } catch (e) { /* optional */ }
+  }
+  renderHealth(body, patterns, quarantined, orphans);
+}
+
+function renderHealth(body, patterns, quarantined, orphans) {
+  let h = '';
+  // Note-only denominator, so it agrees with the note-only orphan count above.
+  const noteCount = nodePositions.filter(
+    n => n.cat !== 'personality' && n.cat !== 'skills'
+  ).length;
+  h += `<div class="health-stat"><span>Notes</span><b>${noteCount.toLocaleString()}</b></div>`;
+  h += `<div class="health-stat"><span>Orphans (deg 0)</span><b>${orphans}</b></div>`;
+  h += `<button class="mini-btn${orphansOnly ? ' active' : ''}" id="orphan-btn">${orphansOnly ? '✓ ' : ''}Show orphans only</button>`;
+  if (quarantined != null)
+    h += `<div class="health-stat" style="margin-top:6px"><span>Quarantined patterns</span><b>${quarantined}</b></div>`;
+
+  // Toolbox fallback (item 4, else-path): top tools list when no heat nodes
+  if (!hasToolboxNodes && Array.isArray(graphMeta.toolbox_top) && graphMeta.toolbox_top.length) {
+    h += '<div class="sidebar-label" style="padding:8px 2px 4px">Top tools</div>';
+    graphMeta.toolbox_top.slice(0, 8).forEach(t => {
+      const label = escapeHtml(String(t.label || t.id || '').slice(0, 30));
+      const uc = t.use_count != null ? t.use_count : (t.uses || 0);
+      h += `<div class="tool-item"><span>${label}</span><span class="uc">${uc}</span></div>`;
+    });
+  }
+
+  h += '<div class="sidebar-label" style="padding:8px 2px 4px">Top patterns</div>';
+  if (!patterns.length) h += '<div class="health-loading">No patterns available</div>';
+  patterns.slice(0, 10).forEach(p => {
+    const desc = escapeHtml(String(p.description || p.desc || ''));
+    const conf = p.confidence != null ? (p.confidence * 100).toFixed(0) + '%' : '';
+    const typ = escapeHtml(String(p.type || ''));
+    h += `<div class="pattern-item"><div class="pattern-desc">${desc}</div>` +
+         `<div class="pattern-meta"><span class="pattern-conf">${conf}</span><span>${typ}</span></div></div>`;
+  });
+  body.innerHTML = h;
+
+  const ob = document.getElementById('orphan-btn');
+  if (ob) ob.addEventListener('click', () => {
+    orphansOnly = !orphansOnly;
+    ob.classList.toggle('active', orphansOnly);
+    ob.textContent = (orphansOnly ? '✓ ' : '') + 'Show orphans only';
+    refreshFilters();
+  });
+}
+
+// ── Decay rings for perishable nodes (item 5) ──
+function buildDecayRings() {
+  const perish = nodePositions.filter(n => n.expiry);
+  if (!perish.length) return;
+  const size = 64, cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const ctx = cv.getContext('2d');
+  ctx.strokeStyle = 'rgba(255,255,255,1)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(cv);
+
+  decayRings = new THREE.Group();
+  perish.slice(0, 900).forEach(n => {
+    const color = n.expiry === 'expired' ? 0xf7768e
+      : n.expiry === 'expiring' ? 0xf7b955 : 0x9ece6a;
+    const mat = new THREE.SpriteMaterial({
+      map: tex, color, transparent: true,
+      opacity: n.expiry === 'fresh' ? 0.28 : 0.55,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(n.x, n.y, n.z);
+    sp.scale.setScalar(Math.min(Math.max(n.size * 2.4, 6), 40));
+    sp.userData.node = n;
+    decayRings.add(sp);
+  });
+  scene.add(decayRings);
+}
+function updateDecayRingsVisibility() {
+  if (!decayRings) return;
+  decayRings.children.forEach(sp => { sp.visible = !nodeVis(sp.userData.node).hide; });
+}
+
+// Central filter refresh — nodes, edges and decay rings in one call.
+function refreshFilters() {
+  updateNodeTransforms();
+  updateEdgeVisibility();
+  updateDecayRingsVisibility();
+}
+
+// ── Freshness header (item 2) ──
+function renderFreshness(meta) {
+  const el = document.getElementById('freshness');
+  if (!el) return;
+  if (!meta || !meta.generated_at) { el.className = ''; return; }
+  const ageH = (Date.now() - new Date(meta.generated_at).getTime()) / 3600000;
+  const stale = isNaN(ageH) ? false : ageH > 26;
+  const notes = (meta.total_notes || nodePositions.length).toLocaleString();
+  const links = (meta.total_links || edgeData.length).toLocaleString();
+  el.className = stale ? 'has-data stale' : 'has-data';
+  const base = `${escapeHtml(relativeTime(meta.generated_at))}, ${notes} notes, ${links} links`;
+  el.innerHTML = `<span class="dot"></span>${stale ? 'stale: regen may be down, ' : 'generated '}${base}`;
+  el.title = 'Graph generated ' + fmtDate(meta.generated_at);
+}
+
+// ── Timeline scrubber (item 6) ──
+function setupTimeline() {
+  let mn = Infinity, mx = -Infinity, any = false;
+  nodePositions.forEach(n => {
+    if (!n.created) return;
+    const t = new Date(n.created).getTime();
+    if (isNaN(t)) return;
+    any = true;
+    if (t < mn) mn = t;
+    if (t > mx) mx = t;
+  });
+  if (!any) return false;
+  timelineMin = mn; timelineMax = mx; timelineCutoff = mx;
+  return true;
+}
+function tlValueToTime(v) { return timelineMin + (timelineMax - timelineMin) * (v / 1000); }
+function updateTlDate() {
+  document.getElementById('tl-date').innerHTML =
+    'as of <b>' + fmtDate(new Date(timelineCutoff).toISOString()) + '</b>';
+}
+function toggleTimeline(on) {
+  const bar = document.getElementById('timeline');
+  timelineActive = on;
+  bar.classList.toggle('show', on);
+  if (on) {
+    timelineCutoff = timelineMax;
+    document.getElementById('tl-range').value = 1000;
+    updateTlDate();
+  } else {
+    stopTimelinePlay();
+  }
+  refreshFilters();
+}
+function onTlInput() {
+  stopTimelinePlay();
+  timelineCutoff = tlValueToTime(+document.getElementById('tl-range').value);
+  updateTlDate();
+  refreshFilters();
+}
+function playTimeline() {
+  if (timelinePlaying) { stopTimelinePlay(); return; }
+  timelinePlaying = true;
+  document.getElementById('tl-play').innerHTML = '&#10074;&#10074;';
+  const dur = 8000, start = performance.now();
+  const range = document.getElementById('tl-range');
+  const step = (now) => {
+    if (!timelinePlaying) return;
+    const t = Math.min((now - start) / dur, 1);
+    range.value = Math.round(t * 1000);
+    timelineCutoff = tlValueToTime(+range.value);
+    updateTlDate();
+    refreshFilters();
+    if (t < 1) timelineRAF = requestAnimationFrame(step);
+    else stopTimelinePlay();
+  };
+  timelineRAF = requestAnimationFrame(step);
+}
+function stopTimelinePlay() {
+  timelinePlaying = false;
+  if (timelineRAF) cancelAnimationFrame(timelineRAF);
+  const p = document.getElementById('tl-play');
+  if (p) p.innerHTML = '&#9654;';
+}
+
+// ── Edge visibility update on category toggle ──
+function updateEdgeVisibility() {
+  if (!edgeLines) return;
+  const colorArr = edgeLines.geometry.attributes.color.array;
+
+  const focusOn = !!focusSet;
+  for (let i = 0; i < edgeData.length; i++) {
+    const e = edgeData[i];
+    const sv = nodeVis(nodePositions[e.sourceIdx]);
+    const tv = nodeVis(nodePositions[e.targetIdx]);
+    const hidden = sv.hide || tv.hide;
+
+    // Dim an edge when either endpoint is search-dimmed (keeps focus tight).
+    const searchHide = searchQuery && (sv.dim || tv.dim);
+
+    // Focus: an edge is in-network only if BOTH endpoints are in the focus set.
+    let r = 0.4, g = 0.4, b = 0.5;
+    if (focusOn) {
+      if (focusSet.has(e.source) && focusSet.has(e.target)) { r = g = 0.75; b = 0.9; }
+      else { r = g = b = 0.03; }   // non-network edges fade to near-black
+    }
+
+    const i6 = i * 6;
+    if (hidden || searchHide) {
+      colorArr[i6] = colorArr[i6+1] = colorArr[i6+2] = 0;
+      colorArr[i6+3] = colorArr[i6+4] = colorArr[i6+5] = 0;
+    } else {
+      colorArr[i6] = colorArr[i6+3] = r;
+      colorArr[i6+1] = colorArr[i6+4] = g;
+      colorArr[i6+2] = colorArr[i6+5] = b;
+    }
+  }
+  edgeLines.geometry.attributes.color.needsUpdate = true;
+}
+
+// ── Search ──
+// Always use same-origin when served over HTTP/HTTPS (supports localhost,
+// custom domains, and reverse proxies); fallback only for file://.
+const BRAIN_API = (location.protocol === 'http:' || location.protocol === 'https:') ? '' : 'http://127.0.0.1:8765';
+let deepSearchAbort = null;
+
+function performSearch(query) {
+  searchQuery = query.toLowerCase().trim();
+  searchMatches.clear();
+
+  const countEl = document.getElementById('search-count');
+
+  if (searchQuery) {
+    nodePositions.forEach(n => {
+      const data = nodeDataMap[n.id];
+      const label = (data.label || '').toLowerCase();
+      const id = n.id.toLowerCase();
+      const tags = (data.tags || []).join(' ').toLowerCase();
+      const catLabel = (CATEGORY_LABELS[data.type] || data.type || '').toLowerCase();
+      if (label.includes(searchQuery) || id.includes(searchQuery) || tags.includes(searchQuery) || catLabel.includes(searchQuery)) {
+        searchMatches.add(n.id);
+      }
+    });
+    countEl.textContent = searchMatches.size + ' local';
+  } else {
+    countEl.textContent = '';
+  }
+
+  updateNodeTransforms();
+  updateEdgeVisibility();
+}
+
+async function performDeepSearch(query) {
+  query = query.trim();
+  if (!query) return;
+
+  const spinner = document.getElementById('search-spinner');
+  const countEl = document.getElementById('search-count');
+  const hintEl = document.getElementById('search-hint');
+
+  // Cancel any in-flight request
+  if (deepSearchAbort) deepSearchAbort.abort();
+  deepSearchAbort = new AbortController();
+
+  spinner.style.display = 'block';
+  hintEl.classList.add('active');
+  countEl.textContent = 'searching...';
+
+  try {
+    const resp = await authFetch(BRAIN_API + '/viewer-search/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, limit: 50 }),
+      signal: deepSearchAbort.signal,
+    });
+
+    if (!resp) return;
+    if (!resp.ok) throw new Error('API ' + resp.status);
+    const results = await resp.json();
+
+    // Merge API results into searchMatches
+    searchQuery = query.toLowerCase();
+    searchMatches.clear();
+
+    let found = 0;
+    for (const r of results) {
+      if (nodeIndexMap[r.note_id] !== undefined) {
+        searchMatches.add(r.note_id);
+        found++;
+      }
+    }
+
+    // Also keep local matches
+    nodePositions.forEach(n => {
+      const data = nodeDataMap[n.id];
+      const label = (data.label || '').toLowerCase();
+      const id = n.id.toLowerCase();
+      const tags = (data.tags || []).join(' ').toLowerCase();
+      const catLabel = (CATEGORY_LABELS[data.type] || data.type || '').toLowerCase();
+      if (label.includes(searchQuery) || id.includes(searchQuery) || tags.includes(searchQuery) || catLabel.includes(searchQuery)) {
+        searchMatches.add(n.id);
+      }
+    });
+
+    countEl.textContent = searchMatches.size + ' found';
+
+    updateNodeTransforms();
+    updateEdgeVisibility();
+
+    // Pan to the top result if any
+    if (results.length > 0 && nodeIndexMap[results[0].note_id] !== undefined) {
+      panToNode(results[0].note_id);
+      openDetail(results[0].note_id);
+    }
+
+  } catch (err) {
+    if (err.name !== 'AbortError') {
+      console.error('Deep search error:', err);
+      countEl.textContent = 'API error';
+    }
+  } finally {
+    spinner.style.display = 'none';
+    hintEl.classList.remove('active');
+  }
+}
+
+// ── Animation loop ──
+let lastTime = performance.now();
+let lastCamDist = -1;
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const now = performance.now();
+  const dt = (now - lastTime) / 1000;
+  lastTime = now;
+
+  controls.update();
+
+  // Damped-zoom (item 3): instance size depends on camera distance, so recompute
+  // transforms when the distance changes meaningfully (throttled — not raw
+  // per-frame). Threshold is relative to the graph's framing distance.
+  const camDist = camera.position.length();
+  if (Math.abs(camDist - lastCamDist) > sceneCamDist * 0.003) {
+    lastCamDist = camDist;
+    updateNodeTransforms();
+  }
+
+  // Update pulse particles
+  updatePulseParticles(dt);
+
+  // Update dithered nebula parallax & subtle drift
+  if (ditherPass) {
+    ditherPass.uniforms.uTime.value = now * 0.001;
+    ditherPass.uniforms.uCamYaw.value = Math.atan2(camera.position.x, camera.position.z);
+    ditherPass.uniforms.uCamPitch.value = Math.atan2(camera.position.y, Math.hypot(camera.position.x, camera.position.z));
+  }
+
+  // Render with bloom + Bayer dither pass
+  composer.render();
+}
+
+// ── Main ──
+async function init() {
+  try {
+    setLoadingText('Fetching graph data...');
+    const resp = await authFetch('graph.json?t=' + Date.now());
+    if (!resp) return;
+    if (!resp.ok) throw new Error('Failed to fetch graph.json: ' + resp.status);
+    graphData = await resp.json();
+
+    const meta = graphData.meta || {};
+    graphMeta = meta;
+    schemaVersion = meta.schema_version || 1;
+    hasToolboxNodes = !!meta.has_toolbox_nodes;
+    // Give any category not in the fixed palette a color BEFORE layout/render,
+    // so orbs and the data-driven legend agree (item 5).
+    ensureCategoryColors(meta.categories);
+
+    // Update header stats
+    document.getElementById('stat-nodes').textContent =
+      (meta.total_notes || graphData.nodes.length).toLocaleString();
+    document.getElementById('stat-edges').textContent =
+      (meta.total_links || graphData.edges.length).toLocaleString();
+
+    // Precomputed layout (item 1): schema >= 2 with baked coords skips the
+    // 3-5s ForceAtlas2 freeze; anything else falls back to the v1 layout path.
+    const n0 = graphData.nodes[0] || {};
+    const precomputed = schemaVersion >= 2 &&
+      typeof n0.x === 'number' && typeof n0.y === 'number';
+    const counts = computeLayout(graphData, precomputed);
+
+    // Init Three.js
+    initScene();
+
+    // Build scene objects
+    buildNodes();
+    buildEdges();
+    buildStars();
+    buildPulseParticles();
+    buildNebulae();
+    buildDecayRings();
+
+    // Debug hook for the dpr-matrix harness (fly the camera to an isolated node
+    // to verify per-dot radial falloff). Read-only handles; no effect in normal
+    // use beyond existing on the window object.
+    window.__nv = {
+      get camera() { return camera; },
+      get controls() { return controls; },
+      nodePositions,
+      flyTo(idx, dist) {
+        const n = nodePositions[idx]; if (!n) return;
+        const d = dist || Math.max(60, n.size * 8);
+        camera.position.set(n.x + d, n.y + d * 0.3, n.z + d);
+        controls.target.set(n.x, n.y, n.z);
+        controls.update();
+      },
+      setFocus: (id) => setFocus(id),
+      clearFocus: () => clearFocus(),
+    };
+
+    // Freshness header (item 2)
+    renderFreshness(meta);
+
+    // Build sidebar
+    buildSidebar(meta.categories || {});
+
+    // Display panel + apply persisted taste knobs (item 2)
+    setupDisplayPanel();
+    applyDisplay();
+
+    // Setup interactions
+    renderer.domElement.addEventListener('mousemove', onMouseMove, false);
+    renderer.domElement.addEventListener('click', onClick, false);
+
+    // Search
+    const searchInput = document.getElementById('search');
+    let searchTimeout = null;
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimeout);
+      searchTimeout = setTimeout(() => performSearch(searchInput.value), 150);
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(searchTimeout);
+        performDeepSearch(searchInput.value);
+      }
+    });
+
+    // Keyboard
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        searchInput.value = '';
+        searchQuery = '';
+        searchMatches.clear();
+        document.getElementById('search-count').textContent = '';
+        closeDetail();
+        closeReviewDrawer();
+        const sb = document.getElementById('sidebar');
+        if (sb) sb.classList.remove('mobile-open');
+        updateNodeTransforms();
+        updateEdgeVisibility();
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
+        e.preventDefault();
+        searchInput.focus();
+      }
+    });
+
+    // Detail close button
+    document.getElementById('detail-close').addEventListener('click', closeDetail);
+
+    // Note reader: delegated listener for backlinks, typed provenance links, and promote-to-skill.
+    document.getElementById('detail').addEventListener('click', async (e) => {
+      const promoteBtn = e.target.closest('[data-action="promote-skill"]');
+      if (promoteBtn && promoteBtn.dataset.id) {
+        const nid = promoteBtn.dataset.id;
+        if (inFlightReviewIds.has(nid)) return;
+        inFlightReviewIds.add(nid);
+        promoteBtn.disabled = true;
+        promoteBtn.textContent = 'Promoting...';
+        try {
+          const r = await authFetch('/viewer-review/' + encodeURIComponent(nid) + '/promote-skill', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+          });
+          if (r && r.ok) {
+            if (nodeDataMap[nid]) nodeDataMap[nid].type = 'skill';
+            showToast('Promoted to skill');
+            refreshReviewBadge();
+            const detailOpen = document.getElementById('detail').classList.contains('open');
+            if (detailOpen && selectedNode === nid) {
+              if (nodeDataMap[nid]) openDetail(nid);
+              else openDetachedNoteDetail(nid);
+            }
+          } else {
+            if (selectedNode === nid) {
+              promoteBtn.disabled = false;
+              promoteBtn.textContent = 'Promote to skill';
+            }
+            showToast('Promote failed');
+          }
+        } catch (err) {
+          if (selectedNode === nid) {
+            promoteBtn.disabled = false;
+            promoteBtn.textContent = 'Promote to skill';
+          }
+          showToast('Promote failed');
+        } finally {
+          inFlightReviewIds.delete(nid);
+        }
+        return;
+      }
+      const btn = e.target.closest('.conn-link, .prov-link-btn');
+      if (btn && btn.dataset.id) {
+        if (nodeDataMap[btn.dataset.id]) {
+          openDetail(btn.dataset.id);
+          panToNode(btn.dataset.id);
+        } else {
+          openDetachedNoteDetail(btn.dataset.id);
+        }
+      }
+    });
+
+    setupReviewDrawer();
+    refreshReviewBadge();
+    setupMobileMenu();
+
+    // Copy-slug button (item 3)
+    const copyBtn = document.getElementById('detail-copy');
+    copyBtn.addEventListener('click', () => {
+      if (!selectedNode) return;
+      const done = () => {
+        copyBtn.classList.add('copied');
+        copyBtn.innerHTML = '&#10003; copied';
+        setTimeout(() => { copyBtn.classList.remove('copied'); copyBtn.innerHTML = '&#9106; slug'; }, 1400);
+      };
+      if (navigator.clipboard) navigator.clipboard.writeText(selectedNode).then(done, done);
+      else done();
+    });
+
+    // Timeline scrubber wiring (item 6)
+    if (setupTimeline()) {
+      document.getElementById('tl-range').addEventListener('input', onTlInput);
+      document.getElementById('tl-play').addEventListener('click', playTimeline);
+      document.getElementById('tl-close').addEventListener('click', () => {
+        const tgl = document.getElementById('timeline-toggle');
+        if (tgl) { tgl.classList.remove('active'); tgl.textContent = 'Show growth scrubber'; }
+        toggleTimeline(false);
+      });
+    }
+
+    // Start animation loop
+    animate();
+
+    // Hide loading
+    hideLoading();
+
+  } catch (err) {
+    console.error('Neural Vault init error:', err);
+    setLoadingText('Error: ' + err.message);
+  }
+}
+
+function redirectToLogin() {
+  const next = encodeURIComponent(window.location.pathname + window.location.search);
+  window.location.href = '/login?next=' + next;
+}
+
+async function authFetch(url, options) {
+  const resp = await fetch(url, Object.assign({ credentials: 'same-origin' }, options || {}));
+  if (resp.status === 401) {
+    redirectToLogin();
+    return null;
+  }
+  return resp;
+}
+
+function setupMobileMenu() {
+  const btn = document.getElementById('mobile-menu-btn');
+  const sb = document.getElementById('sidebar');
+  if (!btn || !sb) return;
+  btn.addEventListener('click', () => sb.classList.toggle('mobile-open'));
+}
+
+function updateReviewCounts(counts, mode) {
+  const pending = Number((counts && counts.pending) || 0);
+  const approved = Number((counts && counts.approved) || 0);
+  const rejected = Number((counts && counts.rejected) || 0);
+  const badge = document.getElementById('review-badge');
+  if (badge) {
+    badge.textContent = String(pending);
+    badge.classList.toggle('has-pending', pending > 0);
+  }
+  const setCnt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = String(val); };
+  setCnt('rd-cnt-pending', pending);
+  setCnt('rd-cnt-approved', approved);
+  setCnt('rd-cnt-rejected', rejected);
+  const modeEl = document.getElementById('rd-mode');
+  if (modeEl && mode) {
+    modeEl.textContent = String(mode);
+    modeEl.classList.toggle('review', String(mode) === 'review');
+  }
+}
+
+async function refreshReviewBadge() {
+  try {
+    const resp = await authFetch('/viewer-review/queue?status=pending&limit=1');
+    if (!resp || !resp.ok) return;
+    const data = await resp.json();
+    updateReviewCounts(data.counts, data.approval_mode);
+  } catch (e) { /* offline or review endpoint disabled */ }
+}
+
+function openReviewDrawer(tab) {
+  closeDetail();
+  reviewDrawerOpen = true;
+  if (tab) reviewActiveTab = tab;
+  const drawer = document.getElementById('review-drawer');
+  const btn = document.getElementById('review-btn');
+  if (drawer) {
+    drawer.inert = false;
+    drawer.removeAttribute('aria-hidden');
+    drawer.classList.add('open');
+  }
+  if (btn) btn.classList.add('active');
+  syncReviewTabs();
+  loadReviewDrawerContent();
+}
+
+function closeReviewDrawer() {
+  reviewDrawerOpen = false;
+  if (reviewAbort) reviewAbort.abort();
+  const drawer = document.getElementById('review-drawer');
+  const btn = document.getElementById('review-btn');
+  if (drawer) {
+    drawer.classList.remove('open');
+    drawer.inert = true;
+    drawer.setAttribute('aria-hidden', 'true');
+  }
+  if (btn) btn.classList.remove('active');
+}
+
+function syncReviewTabs() {
+  document.querySelectorAll('#review-drawer .rd-tab').forEach(t => {
+    const active = t.dataset.tab === reviewActiveTab;
+    t.classList.toggle('active', active);
+    t.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  const filters = document.getElementById('rd-filters');
+  if (filters) filters.style.display = reviewActiveTab === 'queue' ? 'flex' : 'none';
+  document.querySelectorAll('#rd-filters .chip').forEach(c => {
+    c.classList.toggle('active', c.dataset.status === reviewStatusFilter);
+  });
+}
+
+async function loadReviewDrawerContent() {
+  if (reviewActiveTab === 'activity') {
+    await loadReviewActivity();
+  } else {
+    await loadReviewQueue(reviewStatusFilter);
+  }
+}
+
+async function loadReviewQueue(status) {
+  const body = document.getElementById('rd-body');
+  if (!body) return;
+  if (reviewAbort) reviewAbort.abort();
+  reviewAbort = new AbortController();
+  const seq = ++reviewLoadSeq;
+  const signal = reviewAbort.signal;
+  body.innerHTML = '<div class="rd-empty">Loading review queue...</div>';
+  try {
+    const resp = await authFetch(
+      '/viewer-review/queue?status=' + encodeURIComponent(status)
+      + '&limit=' + REVIEW_PAGE_SIZE + '&offset=' + reviewOffset,
+      { signal },
+    );
+    if (!resp || seq !== reviewLoadSeq || signal.aborted) return;
+    if (!resp.ok) {
+      body.innerHTML = `<div class="rd-empty">Review API unavailable (${resp.status}).</div>`;
+      return;
+    }
+    const data = await resp.json();
+    if (seq !== reviewLoadSeq || signal.aborted || reviewActiveTab !== 'queue' || reviewStatusFilter !== status) return;
+    updateReviewCounts(data.counts, data.approval_mode);
+    const items = data.items || [];
+    reviewItemsById.clear();
+    items.forEach(item => { if (item && item.id) reviewItemsById.set(item.id, item); });
+    const totalForStatus = Number((data.counts && data.counts[status]) || items.length);
+    if (!items.length && reviewOffset > 0) {
+      reviewOffset = Math.max(0, reviewOffset - REVIEW_PAGE_SIZE);
+      await loadReviewQueue(status);
+      return;
+    }
+    if (!items.length) {
+      const hint = status === 'pending'
+        ? (data.approval_mode === 'review'
+            ? 'No pending notes waiting for approval.'
+            : 'No pending notes. Set <code>VAULT_APPROVAL_MODE=review</code> to hold new agent memories here before recall.')
+        : `No ${escapeHtml(status)} notes found.`;
+      body.innerHTML = `<div class="rd-empty">${hint}</div>`;
+      return;
+    }
+    const rowsHtml = items.map(item => {
+      const id = escapeHtml(item.id);
+      const title = escapeHtml(item.title || item.id);
+      const cat = escapeHtml(item.category || 'general');
+      const prov = escapeHtml(item.provenance || 'unknown');
+      const ts = escapeHtml(fmtDate(item.created_at));
+      const snip = escapeHtml(item.snippet || '');
+      const busyAttr = inFlightReviewIds.has(item.id) ? ' disabled' : '';
+      let actions = '';
+      if (status === 'pending') {
+        actions = `<div class="prov-actions">`
+          + `<button class="act-btn ok" type="button" data-rev-act="approve" data-id="${id}"${busyAttr}>Approve</button>`
+          + `<button class="act-btn skill" type="button" data-rev-act="approve-skill" data-id="${id}"${busyAttr}>Approve as Skill</button>`
+          + `<button class="act-btn danger" type="button" data-rev-act="reject" data-id="${id}"${busyAttr}>Reject</button>`
+          + `</div>`;
+      } else if (status === 'approved') {
+        const promoBtn = (item.category || '').toLowerCase() !== 'skill'
+          ? `<button class="act-btn skill" type="button" data-rev-act="promote-skill" data-id="${id}"${busyAttr}>Promote to Skill</button>`
+          : '';
+        actions = `<div class="prov-actions">${promoBtn}`
+          + `<button class="act-btn danger" type="button" data-rev-act="reject" data-id="${id}"${busyAttr}>Reject</button>`
+          + `</div>`;
+      }
+      const reviewedLine = item.reviewed_by
+        ? `<span>reviewed by ${escapeHtml(item.reviewed_by)}</span>` : '';
+      return `<div class="rd-row" data-row-id="${id}">`
+        + `<div class="rd-row-head"><button class="rd-row-title" type="button" data-jump-id="${id}" data-jump-title="${title}" data-jump-cat="${cat}" data-jump-status="${escapeHtml(status)}">${title}</button></div>`
+        + `<div class="rd-row-meta"><span>${cat}</span><span>by ${prov}</span><span>${ts}</span>${reviewedLine}</div>`
+        + (snip ? `<div class="rd-row-snippet">${snip}</div>` : '')
+        + actions
+        + `</div>`;
+    }).join('');
+
+    let pagerHtml = '';
+    if (totalForStatus > REVIEW_PAGE_SIZE || reviewOffset > 0) {
+      const startN = reviewOffset + 1;
+      const endN = reviewOffset + items.length;
+      const hasPrev = reviewOffset > 0;
+      const hasNext = endN < totalForStatus && items.length === REVIEW_PAGE_SIZE;
+      pagerHtml = `<div class="rd-pager">`
+        + `<button class="act-btn" type="button" data-page-dir="prev"${hasPrev ? '' : ' disabled'}>Prev</button>`
+        + `<span>${startN}-${endN} of ${totalForStatus.toLocaleString()}</span>`
+        + `<button class="act-btn" type="button" data-page-dir="next"${hasNext ? '' : ' disabled'}>Next</button>`
+        + `</div>`;
+    }
+    body.innerHTML = rowsHtml + pagerHtml;
+  } catch (err) {
+    if (err.name !== 'AbortError' && seq === reviewLoadSeq) {
+      body.innerHTML = '<div class="rd-empty">Could not load review queue.</div>';
+    }
+  }
+}
+
+async function loadReviewActivity() {
+  const body = document.getElementById('rd-body');
+  if (!body) return;
+  if (reviewAbort) reviewAbort.abort();
+  reviewAbort = new AbortController();
+  const seq = ++reviewLoadSeq;
+  const signal = reviewAbort.signal;
+  body.innerHTML = '<div class="rd-empty">Loading 30-day agent activity...</div>';
+  try {
+    const resp = await authFetch('/viewer-review/activity?days=30&limit=20', { signal });
+    if (!resp || seq !== reviewLoadSeq || signal.aborted) return;
+    if (!resp.ok) {
+      body.innerHTML = `<div class="rd-empty">Activity API unavailable (${resp.status}).</div>`;
+      return;
+    }
+    const data = await resp.json();
+    if (seq !== reviewLoadSeq || signal.aborted || reviewActiveTab !== 'activity') return;
+    updateReviewCounts(data.review_counts, data.approval_mode);
+    const rev = data.recall_events || {};
+    const totalEvents = Number(rev.total ?? data.total_recall_events ?? 0);
+    const matchedEvents = Number(rev.matched ?? data.matched_recall_events ?? 0);
+    const matchPct = totalEvents > 0 ? Math.round((matchedEvents / totalEvents) * 100) + '%' : '-';
+    const out = data.outcome_summary || {};
+    const helped = Number(out.helped || 0);
+    const tokSaved = Number(out.tokens_saved_est || 0);
+
+    const matchRatio = totalEvents > 0 ? (matchedEvents / totalEvents) : 0;
+    const segCount = 24;
+    const litSegs = Math.round(matchRatio * segCount);
+    let pxBarHtml = '<div class="px-bar" title="Recall hit rate">';
+    for (let i = 0; i < segCount; i++) {
+      const cls = i < litSegs ? (i >= segCount - 4 ? 'px-seg gold' : 'px-seg on') : 'px-seg';
+      pxBarHtml += `<span class="${cls}"></span>`;
+    }
+    pxBarHtml += '</div>';
+
+    let html = `<div class="rd-summary-bar">`
+      + `<div class="rd-kpi"><div class="rd-kpi-val">${totalEvents.toLocaleString()}</div><div class="rd-kpi-lbl">Recalls</div></div>`
+      + `<div class="rd-kpi"><div class="rd-kpi-val">${escapeHtml(matchPct)}</div><div class="rd-kpi-lbl">Hit rate</div></div>`
+      + `<div class="rd-kpi"><div class="rd-kpi-val">${helped.toLocaleString()}</div><div class="rd-kpi-lbl">Helped</div></div>`
+      + `<div class="rd-kpi"><div class="rd-kpi-val">${tokSaved >= 1000 ? (tokSaved / 1000).toFixed(1) + 'k' : tokSaved}</div><div class="rd-kpi-lbl">Tok saved</div></div>`
+      + `</div>`
+      + pxBarHtml;
+
+    const recallAgents = Object.entries(rev.by_agent || data.recalls_by_agent || {});
+    if (recallAgents.length) {
+      html += `<div class="rd-section-label">Recalls by Agent</div>`
+        + recallAgents.slice(0, 8).map(([ag, cnt]) =>
+          `<div class="rd-kv-row"><span>${escapeHtml(ag)}</span><b>${Number(cnt).toLocaleString()}</b></div>`
+        ).join('');
+    }
+
+    const provAgents = Object.entries(data.notes_by_provenance || {});
+    if (provAgents.length) {
+      html += `<div class="rd-section-label">Notes Saved by Provenance</div>`
+        + provAgents.slice(0, 8).map(([ag, cnt]) =>
+          `<div class="rd-kv-row"><span>${escapeHtml(ag)}</span><b>${Number(cnt).toLocaleString()}</b></div>`
+        ).join('');
+    }
+
+    const topNotes = data.top_recalled_notes || [];
+    if (topNotes.length) {
+      html += `<div class="rd-section-label">Top Cross-Agent Recalled Memories</div>`
+        + topNotes.slice(0, 12).map(n => {
+          const id = escapeHtml(n.note_id);
+          const agents = Object.entries(n.recalled_by_agent || {})
+            .map(([a, c]) => `${escapeHtml(a)} (${c})`).join(', ');
+          return `<div class="rd-row">`
+            + `<div class="rd-row-head"><button class="rd-row-title" type="button" data-jump-id="${id}">${escapeHtml(n.title || n.note_id)}</button></div>`
+            + `<div class="rd-row-meta"><span>Saved in ${escapeHtml(n.provenance || 'unknown')}</span><span>-> ${agents || '0 recalls'}</span><span>${Number(n.recall_count || 0)}x</span></div>`
+            + `</div>`;
+        }).join('');
+    }
+
+    if (!recallAgents.length && !topNotes.length && !provAgents.length) {
+      html += '<div class="rd-empty">No cross-agent recall events recorded in the last 30 days.</div>';
+    }
+    body.innerHTML = html;
+  } catch (err) {
+    if (err.name !== 'AbortError' && seq === reviewLoadSeq) {
+      body.innerHTML = '<div class="rd-empty">Could not load agent activity.</div>';
+    }
+  }
+}
+
+function setupReviewDrawer() {
+  const btn = document.getElementById('review-btn');
+  const closeBtn = document.getElementById('rd-close');
+  const refreshBtn = document.getElementById('rd-refresh');
+  const body = document.getElementById('rd-body');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      if (reviewDrawerOpen) closeReviewDrawer();
+      else openReviewDrawer();
+    });
+  }
+  if (closeBtn) closeBtn.addEventListener('click', closeReviewDrawer);
+  if (refreshBtn) refreshBtn.addEventListener('click', () => loadReviewDrawerContent());
+
+  document.querySelectorAll('#review-drawer .rd-tab').forEach(t => {
+    t.addEventListener('click', () => {
+      reviewActiveTab = t.dataset.tab;
+      syncReviewTabs();
+      loadReviewDrawerContent();
+    });
+  });
+
+  document.querySelectorAll('#rd-filters .chip').forEach(c => {
+    c.addEventListener('click', () => {
+      reviewStatusFilter = c.dataset.status;
+      reviewOffset = 0;
+      syncReviewTabs();
+      loadReviewQueue(reviewStatusFilter);
+    });
+  });
+
+  if (body) {
+    body.addEventListener('click', async (e) => {
+      const pageBtn = e.target.closest('[data-page-dir]');
+      if (pageBtn && !pageBtn.disabled) {
+        if (pageBtn.dataset.pageDir === 'prev') {
+          reviewOffset = Math.max(0, reviewOffset - REVIEW_PAGE_SIZE);
+        } else if (pageBtn.dataset.pageDir === 'next') {
+          reviewOffset += REVIEW_PAGE_SIZE;
+        }
+        loadReviewQueue(reviewStatusFilter);
+        return;
+      }
+      const jump = e.target.closest('[data-jump-id]');
+      if (jump && jump.dataset.jumpId) {
+        const nid = jump.dataset.jumpId;
+        if (nodeDataMap[nid]) {
+          openDetail(nid);
+          panToNode(nid);
+        } else {
+          const cached = reviewItemsById.get(nid) || {};
+          openDetachedNoteDetail(nid, {
+            ...cached,
+            title: cached.title || jump.dataset.jumpTitle || '',
+            category: cached.category || jump.dataset.jumpCat || '',
+            review_status: cached.review_status || jump.dataset.jumpStatus || '',
+          });
+        }
+        return;
+      }
+      const actBtn = e.target.closest('[data-rev-act]');
+      if (!actBtn) return;
+      const action = actBtn.dataset.revAct;
+      const nid = actBtn.dataset.id;
+      if (!nid || inFlightReviewIds.has(nid)) return;
+      inFlightReviewIds.add(nid);
+      let lockHeld = true;
+      const releaseLock = () => {
+        if (!lockHeld) return;
+        lockHeld = false;
+        inFlightReviewIds.delete(nid);
+      };
+      const setRowButtonsDisabled = (targetId, disabled) => {
+        body.querySelectorAll('.rd-row').forEach(el => {
+          if (el.dataset.rowId === targetId) {
+            el.querySelectorAll('button[data-rev-act]').forEach(b => { b.disabled = disabled; });
+          }
+        });
+      };
+      setRowButtonsDisabled(nid, true);
+      try {
+        let url = '';
+        let payload = {};
+        let toastMsg = 'Updated';
+        if (action === 'approve') {
+          url = '/viewer-review/' + encodeURIComponent(nid) + '/approve';
+          payload = { promote_to_skill: false };
+          toastMsg = 'Note approved';
+        } else if (action === 'approve-skill') {
+          url = '/viewer-review/' + encodeURIComponent(nid) + '/approve';
+          payload = { promote_to_skill: true };
+          toastMsg = 'Approved and promoted to skill';
+        } else if (action === 'promote-skill') {
+          url = '/viewer-review/' + encodeURIComponent(nid) + '/promote-skill';
+          payload = {};
+          toastMsg = 'Promoted to skill';
+        } else if (action === 'reject') {
+          url = '/viewer-review/' + encodeURIComponent(nid) + '/reject';
+          payload = { reason: 'rejected_in_viewer' };
+          toastMsg = 'Note rejected';
+        }
+        const r = await authFetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        // Release per-note lock before redrawing the queue so rows that remain
+        // in the active filter (e.g. Approved after Promote to Skill) render
+        // their remaining buttons enabled immediately.
+        releaseLock();
+        if (r && r.ok) {
+          showToast(toastMsg);
+          refreshReviewBadge();
+          if (reviewDrawerOpen && reviewActiveTab === 'queue') {
+            await loadReviewQueue(reviewStatusFilter);
+          } else if (reviewDrawerOpen && reviewActiveTab === 'activity') {
+            await loadReviewActivity();
+          }
+          if (!inFlightReviewIds.has(nid)) setRowButtonsDisabled(nid, false);
+        } else {
+          if (!inFlightReviewIds.has(nid)) setRowButtonsDisabled(nid, false);
+          showToast('Action failed (' + (r ? r.status : 'offline') + ')');
+        }
+      } catch (err) {
+        releaseLock();
+        if (!inFlightReviewIds.has(nid)) setRowButtonsDisabled(nid, false);
+        showToast('Action failed');
+      } finally {
+        if (lockHeld) {
+          releaseLock();
+          if (!inFlightReviewIds.has(nid)) setRowButtonsDisabled(nid, false);
+        }
+      }
+    });
+  }
+}
+
+function setupSignOut() {
+  const signOutBtn = document.getElementById('sign-out-btn');
+  if (!signOutBtn) return;
+  signOutBtn.addEventListener('click', async () => {
+    signOutBtn.disabled = true;
+    signOutBtn.textContent = 'Signing out...';
+    try {
+      const r = await fetch('/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json' },
+      });
+      if (r.ok) {
+        window.location.href = '/login?logged_out=1';
+        return;
+      }
+      signOutBtn.textContent = 'Sign-out failed';
+    } catch (e) {
+      signOutBtn.textContent = 'Sign-out failed';
+    }
+    signOutBtn.disabled = false;
+    setTimeout(() => { signOutBtn.textContent = 'Sign out'; }, 2500);
+  });
+}
+
+setupSignOut();
+init();
+</script>
+</body>
+</html>

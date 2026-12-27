@@ -1,0 +1,1563 @@
+[
+  {
+    "name": "published internal company-wide",
+    "identity": {
+      "sub": "emp-internal",
+      "uid": "user-emp-internal",
+      "email": "emp-internal@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "quarantine hidden",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "quarantine",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "unknown",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "pending_veto hidden",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "pending_veto",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "vetoed hidden",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "vetoed",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "superseded hidden",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "superseded",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "archived hidden",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "archived",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "retracted hidden even if published",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": "2026-01-01T00:00:00+00:00",
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "expired hidden",
+    "identity": {
+      "sub": "emp-a",
+      "uid": "user-emp-a",
+      "email": "emp-a@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": "2026-11-01",
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "valid_until today still visible",
+    "identity": {
+      "sub": "emp-a",
+      "uid": "user-emp-a",
+      "email": "emp-a@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": "2026-11-02",
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "valid_until future visible",
+    "identity": {
+      "sub": "emp-a",
+      "uid": "user-emp-a",
+      "email": "emp-a@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": "2099-01-01",
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "unknown requires owner",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "unknown",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "unknown denied to senior",
+    "identity": {
+      "sub": "emp-senior",
+      "uid": "user-emp-senior",
+      "email": "emp-senior@example.com",
+      "owner": false,
+      "confidential": true,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "unknown",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "internal requires internal claim",
+    "identity": {
+      "sub": "emp-internal",
+      "uid": "user-emp-internal",
+      "email": "emp-internal@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "internal denied without claim",
+    "identity": {
+      "sub": "emp-none",
+      "uid": "user-emp-none",
+      "email": "emp-none@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": false,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "restricted company-wide via confidential",
+    "identity": {
+      "sub": "emp-senior",
+      "uid": "user-emp-senior",
+      "email": "emp-senior@example.com",
+      "owner": false,
+      "confidential": true,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "restricted",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "restricted via reviewProjects overlap",
+    "identity": {
+      "sub": "emp-lead",
+      "uid": "user-emp-lead",
+      "email": "emp-lead@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "A",
+        "B"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "restricted",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "V2 restricted B denied to lead-A contributor-B",
+    "identity": {
+      "sub": "emp-lead",
+      "uid": "user-emp-lead",
+      "email": "emp-lead@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "A",
+        "B"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "restricted",
+      "project_ids": [
+        "B"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "restricted no projects review division",
+    "identity": {
+      "sub": "emp-reviewer",
+      "uid": "user-emp-reviewer",
+      "email": "emp-reviewer@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "restricted",
+      "project_ids": [],
+      "division": "construction",
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "restricted no projects wrong review division",
+    "identity": {
+      "sub": "emp-reviewer",
+      "uid": "user-emp-reviewer",
+      "email": "emp-reviewer@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [],
+      "reviewProjects": [],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "restricted",
+      "project_ids": [],
+      "division": "design",
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "restricted member without review denied",
+    "identity": {
+      "sub": "emp-b",
+      "uid": "user-emp-b",
+      "email": "emp-b@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "B"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "restricted",
+      "project_ids": [
+        "B"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "confidential requires confidential claim",
+    "identity": {
+      "sub": "emp-senior",
+      "uid": "user-emp-senior",
+      "email": "emp-senior@example.com",
+      "owner": false,
+      "confidential": true,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "confidential",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "confidential denied to project lead",
+    "identity": {
+      "sub": "emp-lead",
+      "uid": "user-emp-lead",
+      "email": "emp-lead@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "A",
+        "B"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "confidential",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "public fail closed",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "public",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "project overlap allows member",
+    "identity": {
+      "sub": "emp-a",
+      "uid": "user-emp-a",
+      "email": "emp-a@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "D10 senior non-member denied project note",
+    "identity": {
+      "sub": "emp-senior",
+      "uid": "user-emp-senior",
+      "email": "emp-senior@example.com",
+      "owner": false,
+      "confidential": true,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "confidential",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "reader_grants bypasses project scope",
+    "identity": {
+      "sub": "emp-grant",
+      "uid": "user-emp-grant",
+      "email": "emp-grant@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": [
+        "emp-grant"
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "wrong grant does not bypass",
+    "identity": {
+      "sub": "emp-grant",
+      "uid": "user-emp-grant",
+      "email": "emp-grant@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": [
+        "emp-other"
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "division membership allows",
+    "identity": {
+      "sub": "emp-internal",
+      "uid": "user-emp-internal",
+      "email": "emp-internal@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": "construction",
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "division mismatch denied",
+    "identity": {
+      "sub": "emp-out",
+      "uid": "user-emp-out",
+      "email": "emp-out@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "C"
+      ],
+      "divisions": [
+        "design"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": "construction",
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "reader_grants bypasses division",
+    "identity": {
+      "sub": "emp-grant",
+      "uid": "user-emp-grant",
+      "email": "emp-grant@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": "construction",
+      "reader_grants": [
+        "emp-grant"
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "company-wide internal",
+    "identity": {
+      "sub": "emp-internal",
+      "uid": "user-emp-internal",
+      "email": "emp-internal@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "senior member of project can read confidential",
+    "identity": {
+      "sub": "emp-senior-member",
+      "uid": "user-emp-senior-member",
+      "email": "emp-senior-member@example.com",
+      "owner": false,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "confidential",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "owner unknown still needs project scope",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "unknown",
+      "project_ids": [
+        "B"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "owner unknown company-wide",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "unknown",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "member B cannot read project A",
+    "identity": {
+      "sub": "emp-b",
+      "uid": "user-emp-b",
+      "email": "emp-b@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "B"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "construction member outside project A denied",
+    "identity": {
+      "sub": "emp-b",
+      "uid": "user-emp-b",
+      "email": "emp-b@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "B"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": "construction",
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "multi-project one match",
+    "identity": {
+      "sub": "emp-a",
+      "uid": "user-emp-a",
+      "email": "emp-a@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [
+        "B",
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "restricted review overlap but not a member denied by scope",
+    "identity": {
+      "sub": "emp-review-only",
+      "uid": "user-emp-review-only",
+      "email": "emp-review-only@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "restricted",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "internal-only denied restricted",
+    "identity": {
+      "sub": "emp-internal",
+      "uid": "user-emp-internal",
+      "email": "emp-internal@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "restricted",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "lead reads published internal project A",
+    "identity": {
+      "sub": "emp-lead",
+      "uid": "user-emp-lead",
+      "email": "emp-lead@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "A",
+        "B"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "expired restricted still hidden",
+    "identity": {
+      "sub": "emp-senior",
+      "uid": "user-emp-senior",
+      "email": "emp-senior@example.com",
+      "owner": false,
+      "confidential": true,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": "2026-11-01",
+      "sensitivity": "restricted",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "grant does not skip publication",
+    "identity": {
+      "sub": "emp-grant",
+      "uid": "user-emp-grant",
+      "email": "emp-grant@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "quarantine",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": [
+        "emp-grant"
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "grant does not skip sensitivity",
+    "identity": {
+      "sub": "emp-grant",
+      "uid": "user-emp-grant",
+      "email": "emp-grant@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "confidential",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": [
+        "emp-grant"
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "empty project list is company-wide",
+    "identity": {
+      "sub": "emp-internal",
+      "uid": "user-emp-internal",
+      "email": "emp-internal@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "blank division is company-wide",
+    "identity": {
+      "sub": "emp-internal",
+      "uid": "user-emp-internal",
+      "email": "emp-internal@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": "",
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "archived confidential denied to owner",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [
+        "A"
+      ],
+      "reviewDivisions": [
+        "construction"
+      ]
+    },
+    "note": {
+      "publication_state": "archived",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "confidential",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "pending_veto internal denied to member",
+    "identity": {
+      "sub": "emp-a",
+      "uid": "user-emp-a",
+      "email": "emp-a@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [
+        "A"
+      ],
+      "divisions": [
+        "construction"
+      ],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "pending_veto",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [
+        "A"
+      ],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "legacy null sensitivity is unknown for the owner",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [],
+      "divisions": [],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": null,
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "legacy null sensitivity denied to a non-owner",
+    "identity": {
+      "sub": "emp-internal",
+      "uid": "user-emp-internal",
+      "email": "emp-internal@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": ["construction"],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": null,
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "legacy empty sensitivity is unknown for the owner",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [],
+      "divisions": [],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": "",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": true
+  },
+  {
+    "name": "legacy empty retracted_at is hidden",
+    "identity": {
+      "sub": "emp-internal",
+      "uid": "user-emp-internal",
+      "email": "emp-internal@example.com",
+      "owner": false,
+      "confidential": false,
+      "internal": true,
+      "projects": [],
+      "divisions": ["construction"],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": "",
+      "valid_until": null,
+      "sensitivity": "internal",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  },
+  {
+    "name": "padded sensitivity is not a canonical value",
+    "identity": {
+      "sub": "emp-owner",
+      "uid": "user-emp-owner",
+      "email": "emp-owner@example.com",
+      "owner": true,
+      "confidential": true,
+      "internal": true,
+      "projects": [],
+      "divisions": [],
+      "reviewProjects": [],
+      "reviewDivisions": []
+    },
+    "note": {
+      "publication_state": "published",
+      "retracted_at": null,
+      "valid_until": null,
+      "sensitivity": " internal ",
+      "project_ids": [],
+      "division": null,
+      "reader_grants": []
+    },
+    "expected": false
+  }
+]

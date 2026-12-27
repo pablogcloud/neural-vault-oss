@@ -1,0 +1,673 @@
+# brain/api/lint.py
+"""Self-healing lint system -- find and fix vault issues."""
+from __future__ import annotations
+
+import os
+import sqlite3
+from datetime import datetime, timezone
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from brain.database import read_query
+from brain.models import VaultHealth
+from brain.utils.provenance import canonicalize_provenance
+
+
+class LintRequest(BaseModel):
+    scope: str = "quick"
+
+router = APIRouter(prefix="/lint", tags=["lint"])
+
+
+# P12 scaling: /lint/health gets hit by uptime probes every 30s and the
+# admin viewer on every refresh. The query set (notes count, links count,
+# orphan scan, embedding count) takes ~200ms on a populated vault — at
+# 100K notes the orphan scan alone dominates. Cache for 15s so probes
+# don't pin a CPU.
+_HEALTH_CACHE: dict[str, object] = {"value": None, "expires_at": 0.0}
+_HEALTH_TTL_SECONDS = 15
+
+# Keep this threshold shorter than the queue cleanup interval.
+INGEST_STALL_HOURS = float(os.environ.get("INGEST_STALL_HOURS", "6"))
+
+
+def _oldest_pending_hours() -> float:
+    """Age in hours of the oldest UNFINISHED ingest_queue row (0.0 if none).
+
+    'processing' counts, not just 'pending': the worker flips a row to
+    'processing' BEFORE classifying it, so a worker that dies mid-job strands
+    that row forever. Checking only 'pending' would report 0.0 — a dead
+    pipeline scoring a clean bill of health, which is the failure this whole
+    guard exists to catch.
+    """
+    rows = read_query(
+        "SELECT (julianday('now') - julianday(MIN(created_at))) * 24.0 AS h "
+        "FROM ingest_queue WHERE status IN ('pending', 'processing')"
+    )
+    if not rows or rows[0]["h"] is None:
+        return 0.0
+    return max(0.0, float(rows[0]["h"]))
+
+
+def _hours_since_last_success() -> float | None:
+    """Hours since an artifact was last genuinely turned into notes.
+
+    Keys off session_artifacts.ingested=1, NOT ingest_queue.processed_at.
+    Only the real worker sets ingested=1; the flush-batch drain marks rows
+    'completed' without writing a note, and the failure path sets 'failed'
+    without a processed_at. `ingested` is the one signal that means work
+    produced knowledge. Return None if there has been no successful ingest.
+    """
+    rows = read_query(
+        "SELECT (julianday('now') - julianday(MAX(q.processed_at))) * 24.0 AS h "
+        "FROM ingest_queue q JOIN session_artifacts a ON a.id = q.artifact_id "
+        "WHERE a.ingested = 1 AND q.processed_at IS NOT NULL"
+    )
+    if not rows or rows[0]["h"] is None:
+        return None
+    return max(0.0, float(rows[0]["h"]))
+
+
+def _oldest_processing_hours() -> float:
+    """Hours since the worker CLAIMED the oldest in-flight row (0.0 if none).
+
+    Measured from processing_started_at, never created_at. created_at is the
+    ENQUEUE time, so a replayed artifact carries a months-old value: a row
+    claimed seconds ago by a perfectly healthy worker reported as stuck for
+    1973h, which would have flagged the vault as stalled during its own
+    recovery replay.
+
+    Rows with a NULL processing_started_at are transitions that predate the
+    column and cannot be dated; they are excluded rather than aged from
+    created_at, because that fallback IS the bug. The queue was fully drained
+    when the column was added, so no such rows exist in practice — and any
+    that appear later are counted by _undated_processing_count().
+    """
+    rows = read_query(
+        "SELECT (julianday('now') - julianday(MIN(processing_started_at))) * 24.0 AS h "
+        "FROM ingest_queue "
+        "WHERE status = 'processing' AND processing_started_at IS NOT NULL"
+    )
+    if not rows or rows[0]["h"] is None:
+        return 0.0
+    return max(0.0, float(rows[0]["h"]))
+
+
+def _undated_failed_count() -> int:
+    """'failed' rows with no failure timestamp.
+
+    During a rolling deploy the brain container migrates first while the host
+    worker still runs pre-column code, so its failure writes set no failed_at.
+    A `failed_at IS NOT NULL` window would report those fresh failures as
+    nonexistent and the pipeline as healthy — a blind spot created by the
+    very column added to remove one. Counted as evidence instead.
+    """
+    rows = read_query(
+        "SELECT COUNT(*) AS c FROM ingest_queue "
+        "WHERE status = 'failed' AND failed_at IS NULL"
+    )
+    return int(rows[0]["c"]) if rows else 0
+
+
+def _undated_processing_count() -> int:
+    """'processing' rows with no claim timestamp — undatable, so surfaced
+    rather than silently ignored (unknown must never read as healthy)."""
+    rows = read_query(
+        "SELECT COUNT(*) AS c FROM ingest_queue "
+        "WHERE status = 'processing' AND processing_started_at IS NULL"
+    )
+    return int(rows[0]["c"]) if rows else 0
+
+
+def _recent_failed_count(hours: float) -> int:
+    """Rows that transitioned to 'failed' within the window.
+
+    Measured from failed_at, never created_at. Keyed on created_at, a failure
+    that happened TODAY on an artifact enqueued in May fell outside every
+    recent-failures window — so a worker rejecting replayed material looked
+    perfectly healthy. That is the same enqueue-vs-event confusion as
+    _oldest_processing_hours, in the opposite direction.
+    """
+    rows = read_query(
+        "SELECT COUNT(*) AS c FROM ingest_queue WHERE status = 'failed' "
+        "AND failed_at IS NOT NULL AND datetime(failed_at) >= datetime('now', ?)",
+        (f"-{hours} hours",),
+    )
+    return int(rows[0]["c"]) if rows else 0
+
+
+def _recent_success_count(hours: float) -> int:
+    """Artifacts genuinely turned into notes recently (ingested=1)."""
+    rows = read_query(
+        "SELECT COUNT(*) AS c FROM ingest_queue q "
+        "JOIN session_artifacts a ON a.id = q.artifact_id "
+        "WHERE a.ingested = 1 AND datetime(q.processed_at) >= datetime('now', ?)",
+        (f"-{hours} hours",),
+    )
+    return int(rows[0]["c"]) if rows else 0
+
+
+# A worker can succeed on trivial artifacts while rejecting every substantial
+# one — the vault then ingests only the cheap material and silently drops
+# everything valuable. "Succeeded at least once" is therefore not proof of
+# health. Flag when failures dominate by this ratio over a meaningful sample.
+INGEST_FAILURE_RATIO = float(os.environ.get("INGEST_FAILURE_RATIO", "5"))
+INGEST_FAILURE_MIN_SAMPLE = int(os.environ.get("INGEST_FAILURE_MIN_SAMPLE", "10"))
+
+
+def _ingest_stalled() -> bool:
+    """True when the pipeline has stopped turning artifacts into notes.
+
+    Three independent failure shapes, any of which is a stall:
+
+    1. Work queued past the threshold and NOTHING has succeeded since.
+       A worker may still hold a handle to a renamed database file.
+    2. A row stuck in 'processing' past the threshold. Independent of other
+       throughput on purpose: the worker flips a row to 'processing' before
+       classifying, so a crash strands it forever — and if other jobs keep
+       flowing, an idle-based test never fires.
+    3. Recent failures with no success in the window. A worker rejecting
+       every artifact quickly leaves NO pending backlog, so a
+       queued-work-only test sees 0.0h and reports perfect health while
+       producing zero notes.
+
+    Deliberately NOT a stall: a large backlog that is actively draining
+    (replays re-queue rows whose created_at is months old — judging on
+    backlog age alone reported 1973h of "stall" on a pipeline that had
+    succeeded seconds earlier), and a quiet vault with an empty queue.
+    """
+    since_success = _hours_since_last_success()
+    succeeded_recently = (
+        since_success is not None and since_success <= INGEST_STALL_HOURS
+    )
+
+    # 2. Stuck mid-job — checked first because it is true regardless of
+    #    whatever else is flowing.
+    if _oldest_processing_hours() > INGEST_STALL_HOURS:
+        return True
+
+    # 2b. An in-flight row we cannot date is only benign if the pipeline is
+    #     otherwise demonstrably alive. Undatable + nothing succeeding is the
+    #     shape of a worker that died before the timestamp column existed.
+    if _undated_processing_count() > 0 and not succeeded_recently:
+        return True
+
+    # 4. Failures DOMINATE, even though something succeeded. Checked before
+    #    the succeeded_recently early-return on purpose: a worker that
+    #    succeeds on trivial artifacts while rejecting every substantial one
+    #    would otherwise report perfect health while silently discarding all
+    #    the valuable material.
+    # Undated failures count toward the failure signal: a rolling deploy can
+    # leave an old worker writing failures with no timestamp, and treating
+    # "cannot date it" as "did not happen" is the pattern this whole guard
+    # exists to break.
+    failed = _recent_failed_count(INGEST_STALL_HOURS) + _undated_failed_count()
+    if failed >= INGEST_FAILURE_MIN_SAMPLE:
+        succeeded = _recent_success_count(INGEST_STALL_HOURS)
+        if failed > succeeded * INGEST_FAILURE_RATIO:
+            return True
+
+    if succeeded_recently:
+        return False
+
+    # 1. Work waiting, nothing succeeding.
+    if _oldest_pending_hours() > INGEST_STALL_HOURS:
+        return True
+
+    # 3. Failing fast, nothing succeeding.
+    return failed > 0
+
+
+@router.get("/health", response_model=VaultHealth)
+async def vault_health():
+    """Current vault health score and issues."""
+    import time
+    if _HEALTH_CACHE["value"] is not None and time.time() < float(_HEALTH_CACHE["expires_at"]):
+        return _HEALTH_CACHE["value"]
+    result = _vault_health_uncached()
+    _HEALTH_CACHE["value"] = result
+    _HEALTH_CACHE["expires_at"] = time.time() + _HEALTH_TTL_SECONDS
+    return result
+
+
+def _vault_health_uncached() -> VaultHealth:
+    """Compute health snapshot. Wrapped by /health cache — call directly
+    only from admin tooling or tests."""
+    total_notes = read_query("SELECT COUNT(*) as c FROM notes")[0]["c"]
+    total_links = read_query("SELECT COUNT(*) as c FROM links")[0]["c"]
+    cold_links = read_query("SELECT COUNT(*) as c FROM links_archive")[0]["c"]
+
+    # last_lint: most-recent lint watermark across scopes (written by both the
+    # background lint_worker and the /lint/run endpoint). Previously a declared
+    # but never-populated field.
+    lint_rows = read_query(
+        "SELECT last_success_at FROM worker_state "
+        "WHERE worker_name LIKE 'lint:%' ORDER BY last_success_at DESC LIMIT 1"
+    )
+    last_lint = lint_rows[0]["last_success_at"] if lint_rows else None
+    orphans = _count_orphans()
+    stale = _count_stale()
+    contradictions = read_query(
+        "SELECT COUNT(*) as c FROM patterns WHERE type = 'contradiction' AND confidence > 0.5"
+    )[0]["c"]
+
+    # Embedding coverage (P11). vec_chunks_v2 may be unavailable when
+    # sqlite-vec isn't loaded in this connection — surface 0 in that case.
+    try:
+        embedding_count = read_query("SELECT COUNT(*) as c FROM vec_chunks_v2")[0]["c"]
+    except Exception:
+        embedding_count = 0
+    # Clamp at 1.0 — vec_chunks_v2 may temporarily exceed total_notes if a
+    # note was deleted but its vec row hasn't been swept (sqlite-vec 0.1.1
+    # DELETE-by-non-rowid quirk; cleanup is opportunistic via lint merge).
+    embedding_coverage = (
+        min(1.0, embedding_count / total_notes) if total_notes > 0 else 0.0
+    )
+
+    # Tombstoned index rows (report-only): vectors / FTS rows whose note is gone.
+    # Historically invisible; they stole fixed-k KNN slots and wasted scans.
+    tombstoned_vectors = _count_tombstoned_vectors()
+    tombstoned_chunks = _count_tombstoned_chunks()
+
+    # Vector-search health — surfaces the sqlite-vec 0.1.1 KNN degradation that
+    # the search path used to swallow silently (see brain/api/search._vec_knn).
+    try:
+        from brain.api.search import vec_health
+        _vec = vec_health()
+        vec_search_ok = bool(_vec.get("ok", True))
+        vec_degraded_events = int(_vec.get("degraded_events", 0))
+        vec_last_error = _vec.get("last_error")
+    except Exception:
+        vec_search_ok, vec_degraded_events, vec_last_error = True, 0, None
+
+    issues: list[str] = []
+    if total_notes > 0 and orphans > total_notes * 0.2:
+        issues.append(f"{orphans} orphan notes ({orphans * 100 // total_notes}% of vault)")
+    if stale > 50:
+        issues.append(f"{stale} stale notes (not updated in 60+ days)")
+    if contradictions > 0:
+        issues.append(f"{contradictions} potential contradictions detected")
+    if total_notes > 0 and embedding_coverage < 0.95:
+        issues.append(
+            f"embedding coverage {embedding_coverage:.0%} "
+            f"({total_notes - embedding_count} notes missing vectors)"
+        )
+    if not vec_search_ok:
+        issues.append(f"vector search DOWN (last error: {vec_last_error})")
+    elif vec_degraded_events > 0:
+        issues.append(
+            f"vector search degraded {vec_degraded_events}x "
+            f"(sqlite-vec 0.1.1 KNN retried at smaller k)"
+        )
+    if tombstoned_vectors > 0:
+        issues.append(
+            f"{tombstoned_vectors} tombstoned vectors "
+            f"(vec_chunks_v2 rows with no matching note)"
+        )
+    if tombstoned_chunks > 0:
+        issues.append(
+            f"{tombstoned_chunks} tombstoned FTS chunks "
+            f"(chunks rows with no matching note)"
+        )
+
+    # Ingest liveness. A vault that isn't recording has failed at its purpose,
+    # but "no notes today" is not itself a fault — quiet days are legitimate,
+    # and neither is a large backlog that is actively draining. The stall
+    # verdict requires BOTH work waiting and nothing moving (see
+    # _ingest_stalled), never note volume.
+    last_note_at = read_query("SELECT MAX(created_at) AS m FROM notes")[0]["m"]
+    oldest_pending_hours = _oldest_pending_hours()
+    since_success = _hours_since_last_success()
+    ingest_stalled = _ingest_stalled()
+    if ingest_stalled:
+        issues.append(
+            f"INGEST STALLED: oldest queued row is "
+            f"{oldest_pending_hours:.1f}h old, oldest stuck-processing row is "
+            f"{_oldest_processing_hours():.1f}h, "
+            f"{_recent_failed_count(INGEST_STALL_HOURS)} recent failures "
+            f"(+{_undated_failed_count()} undated, "
+            f"{_undated_processing_count()} undated in-flight), and "
+            f"nothing has been successfully ingested for "
+            f"{'ever' if since_success is None else f'{since_success:.1f}h'} "
+            f"(threshold {INGEST_STALL_HOURS}h); "
+            f"last note written {last_note_at or 'never'} — "
+            f"check `systemctl status neural-vault-ingest` and confirm it holds "
+            f"an fd to the LIVE brain.db (ls -l /proc/$(systemctl show -p MainPID "
+            f"--value neural-vault-ingest)/fd | grep brain.db)"
+        )
+
+    # Score: start at 100, deduct for issues
+    score = 100.0
+    # A stalled ingest is the most serious condition health can report: it is
+    # silent, it compounds daily, and the nightly drain destroys the backlog.
+    if ingest_stalled:
+        score -= 40
+    score -= min(30, orphans * 0.5)
+    score -= min(20, stale * 0.2)
+    score -= contradictions * 5
+    # Embedding gap deducts up to 10 (linear with the missing fraction).
+    score -= min(10, (1 - embedding_coverage) * 10)
+    score = max(0, score)
+
+    return VaultHealth(
+        score=round(score, 1),
+        total_notes=total_notes,
+        total_links=total_links,
+        cold_links=cold_links,
+        embedding_count=embedding_count,
+        embedding_coverage=round(embedding_coverage, 4),
+        orphan_count=orphans,
+        stale_count=stale,
+        contradiction_count=contradictions,
+        last_lint=last_lint,
+        vec_search_ok=vec_search_ok,
+        vec_degraded_events=vec_degraded_events,
+        tombstoned_vector_count=tombstoned_vectors,
+        tombstoned_chunk_count=tombstoned_chunks,
+        last_note_at=last_note_at,
+        oldest_pending_hours=round(oldest_pending_hours, 2),
+        ingest_stalled=ingest_stalled,
+        issues=issues,
+    )
+
+
+@router.post("/run")
+async def run_lint(req: LintRequest = LintRequest()):
+    """Run lint check. Scope: quick, full, deep."""
+    from brain.auth_company import enforce_company_admin_here
+
+    enforce_company_admin_here()
+    scope = req.scope
+    results: dict[str, object] = {"scope": scope, "fixed": 0, "flagged": 0}
+
+    # Quick: orphans + stale
+    orphan_ids = _find_orphans()
+    results["orphans"] = len(orphan_ids)
+
+    stale_ids = _find_stale()
+    results["stale"] = len(stale_ids)
+
+    # Tombstoned index rows — REPORT ONLY (never delete from here).
+    results["tombstoned_vectors"] = _count_tombstoned_vectors()
+    results["tombstoned_chunks"] = _count_tombstoned_chunks()
+
+    if scope in ("full", "deep"):
+        # Duplicate candidates are diagnostic-only. Exact-title equality does
+        # not prove payload, tags, provenance, or timestamps are equivalent.
+        # The former auto-merge path deleted distinct variants (and rewrote
+        # their graph edges) during an unattended full-lint run. Explicit
+        # curation lives in scripts/vault_dedup.py and never deletes notes.
+        dupes = _find_duplicates()
+        results["duplicates"] = len(dupes)
+        results["duplicate_action"] = "report_only"
+
+    # Provenance-integrity checks (2026-07-18) — REPORT ONLY, all scopes.
+    # Four cheap 7-day-window counts; violations are fixed at the source
+    # (caller declarations / write-time canonicalization), never auto-mutated.
+    results["provenance_integrity"] = _provenance_integrity_checks()
+
+    if scope == "deep":
+        # Missing cross-references — REPORT ONLY.
+        # Cluster notes contain broad vocabulary. FTS5 OR queries alone can
+        # match almost every note. Leave link creation to the link worker,
+        # which checks similarity and shared nouns.
+        missing = _find_missing_links()
+        results["missing_links"] = len(missing)
+
+    # Stamp a durable watermark so /lint/run (weekly cron / manual) records its
+    # runs the same way the background lint_worker does — and vault_health can
+    # report last_lint (supersedes the vault/.state/last_lint_cron.json stopgap).
+    from brain.workers._state_helper import save_watermark
+    save_watermark(f"lint:{scope}", payload=dict(results))
+
+    return results
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+# Title prefixes are unverified. Use notes.provenance to identify the writer.
+_DEPRECATED_TITLE_PREFIXES = ("codex:", "grok:", "gemini:", "claude:")
+# Keep in sync with brain.api.sessions._ANONYMOUS_SOURCES (do not import
+# sessions here — that pulls the DB layer into lint unit tests).
+_ANONYMOUS_SOURCES = {"", "cli", "mcp"}
+
+
+def _scalar_c(rows) -> int:
+    if not rows or not isinstance(rows[0], dict):
+        return 0
+    return int(rows[0].get("c") or 0)
+
+
+def _provenance_integrity_checks(window_days: int = 7) -> dict[str, object]:
+    """Four report-only counts over the trailing window.
+
+    1. anonymous_sessions — sessions registered with an anonymous source
+       (cli / mcp / empty): unattributable writes.
+    2. deprecated_title_prefixes — notes whose title still carries a leading
+       agent-name prefix (deprecated identity channel, see above).
+    3. noncanonical_provenance — notes whose provenance column is not in
+       canonical form (canonicalize_provenance(value) != value); these
+       predate write-time canonicalization or bypassed the write paths.
+    4. unattributed_notes — notes with no usable provenance (NULL, blank, or
+       the explicit 'unknown' sentinel the write paths stamp on anonymous
+       writes): the identity contract says these should not exist.
+    """
+    window = f"-{int(window_days)} days"
+    empty = {
+        "window_days": window_days,
+        "anonymous_sessions": 0,
+        "deprecated_title_prefixes": 0,
+        "noncanonical_provenance": 0,
+        "unattributed_notes": 0,
+    }
+
+    # Shared with session_start's warning so the two checks can never drift:
+    # sessions.py normalizes with .strip().lower() before comparing, so the
+    # SQL must LOWER(TRIM(...)) too — a session registered as 'CLI' or ' cli '
+    # is warned at start and must also be counted here.
+    try:
+        return _provenance_integrity_checks_query(window, window_days)
+    except sqlite3.OperationalError:
+        return empty
+
+
+def _provenance_integrity_checks_query(window: str, window_days: int) -> dict[str, object]:
+    named_anon = sorted(s for s in _ANONYMOUS_SOURCES if s)
+    anon_placeholders = ",".join("?" for _ in named_anon)
+    anonymous_sessions = _scalar_c(read_query(
+        f"""SELECT COUNT(*) AS c FROM sessions
+           WHERE datetime(started_at) >= datetime('now', ?)
+             AND (source IS NULL OR TRIM(source) = ''
+                  OR LOWER(TRIM(source)) IN ({anon_placeholders}))""",
+        (window, *named_anon),
+    ))
+
+    prefix_clause = " OR ".join("title LIKE ?" for _ in _DEPRECATED_TITLE_PREFIXES)
+    deprecated_title_prefixes = _scalar_c(read_query(
+        f"""SELECT COUNT(*) AS c FROM notes
+            WHERE datetime(created_at) >= datetime('now', ?)
+              AND ({prefix_clause})""",
+        (window, *[p + "%" for p in _DEPRECATED_TITLE_PREFIXES]),
+    ))
+
+    prov_rows = read_query(
+        """SELECT provenance, COUNT(*) AS c FROM notes
+           WHERE datetime(created_at) >= datetime('now', ?)
+             AND provenance IS NOT NULL
+             AND TRIM(provenance) != ''
+           GROUP BY provenance""",
+        (window,),
+    ) or []
+    noncanonical = 0
+    for r in prov_rows:
+        if not isinstance(r, dict) or "provenance" not in r:
+            continue
+        val = r.get("provenance")
+        if canonicalize_provenance(val, warn=False) != val:
+            noncanonical += int(r.get("c") or 0)
+
+    # NULL / blank / 'unknown' provenance = an unattributed note. NULL used
+    # to be silently excluded here, which meant fully anonymous writes
+    # produced ZERO violations — the exact audit gap this count closes.
+    unattributed_notes = _scalar_c(read_query(
+        """SELECT COUNT(*) AS c FROM notes
+           WHERE datetime(created_at) >= datetime('now', ?)
+             AND (provenance IS NULL OR TRIM(provenance) = ''
+                  OR provenance = 'unknown')""",
+        (window,),
+    ))
+
+    return {
+        "window_days": window_days,
+        "anonymous_sessions": anonymous_sessions,
+        "deprecated_title_prefixes": deprecated_title_prefixes,
+        "noncanonical_provenance": noncanonical,
+        "unattributed_notes": unattributed_notes,
+    }
+
+
+def _count_orphans() -> int:
+    return read_query(
+        """SELECT COUNT(*) as c FROM (
+               SELECT id FROM notes
+               EXCEPT
+               SELECT source_id FROM links
+               EXCEPT
+               SELECT target_id FROM links
+           )"""
+    )[0]["c"]
+
+
+def _count_tombstoned_vectors() -> int:
+    """vec_chunks_v2 rows whose note was deleted. Report-only; no cleanup."""
+    try:
+        return read_query(
+            """SELECT COUNT(*) as c FROM vec_chunks_v2 v
+               LEFT JOIN notes n ON n.id = v.note_id
+               WHERE n.id IS NULL"""
+        )[0]["c"]
+    except Exception:
+        # sqlite-vec unavailable in this process — same soft-fail as embedding_count.
+        return 0
+
+
+def _count_tombstoned_chunks() -> int:
+    """FTS chunks rows whose note was deleted. Report-only; no cleanup."""
+    return read_query(
+        """SELECT COUNT(*) as c FROM chunks c
+           LEFT JOIN notes n ON n.id = c.note_id
+           WHERE n.id IS NULL"""
+    )[0]["c"]
+
+
+def _find_orphans() -> list[str]:
+    rows = read_query(
+        """SELECT id FROM notes
+           EXCEPT
+           SELECT source_id FROM links
+           EXCEPT
+           SELECT target_id FROM links"""
+    )
+    return [r["id"] for r in rows]
+
+
+def _count_stale() -> int:
+    return read_query(
+        """SELECT COUNT(*) as c FROM notes
+           WHERE julianday('now') - julianday(updated_at) > 60"""
+    )[0]["c"]
+
+
+def _find_stale() -> list[str]:
+    rows = read_query(
+        """SELECT id FROM notes
+           WHERE julianday('now') - julianday(updated_at) > 60"""
+    )
+    return [r["id"] for r in rows]
+
+
+def _find_duplicates() -> list[dict[str, str]]:
+    """Find duplicate notes by EXACT title (case-insensitive, stripped).
+
+    Truncated title keys can merge distinct notes that share a long prefix.
+    A common example is an edit to two different files in a long directory path.
+
+    Two guards make recurrence safer:
+      1. Full-title equality (no truncation) — drops the
+         path-prefix-collision class of false positives. Genuine claude-mem
+         dupes have IDENTICAL titles by construction, so this still catches
+         them.
+      2. Skip blank/missing titles — otherwise every empty-titled note would
+         hash to the same key and get merged into one.
+
+    This helper only reports candidates. Destructive merging is deliberately
+    absent from lint because title equality is not content equivalence.
+    """
+    rows = read_query("SELECT id, title FROM notes ORDER BY id")
+    dupes: list[dict[str, str]] = []
+    seen: dict[str, str] = {}
+    for r in rows:
+        title = (r["title"] or "").lower().strip()
+        if not title:
+            continue  # Don't merge all blank-titled notes into one.
+        if title in seen:
+            dupes.append({"keep": seen[title], "remove": r["id"]})
+        else:
+            seen[title] = r["id"]
+    return dupes
+
+
+def _find_missing_links() -> list[dict[str, str]]:
+    """Find notes that share many keywords but have no link."""
+    # Use FTS5 to find notes with overlapping content
+    rows = read_query("SELECT id FROM notes LIMIT 200")  # Sample for performance
+    missing: list[dict[str, str]] = []
+    for r in rows:
+        # P5: chunks is now fielded (title, body, tags). Pull body for the
+        # FTS-query seed; if empty, fall back to title.
+        snippets = read_query(
+            "SELECT title, body FROM chunks WHERE note_id = ? LIMIT 1",
+            (r["id"],),
+        )
+        if not snippets:
+            continue
+        seed = (snippets[0]["body"] or snippets[0]["title"] or "")
+        if not seed:
+            continue
+
+        # Extract first few meaningful words for FTS matching.
+        # Wrap each token in double quotes so FTS5 treats them as phrase
+        # tokens — otherwise tokens with colons (e.g. "Time:") get parsed
+        # as column qualifiers and SQLite raises "no such column: Time".
+        words = seed.split()[:10]
+        fts_query = " OR ".join(
+            '"' + w.replace('"', '""') + '"'
+            for w in words
+            if len(w) > 3
+        )
+        if not fts_query:
+            continue
+
+        # Find notes that match via FTS but have no existing link
+        matches = read_query(
+            """SELECT c.note_id FROM chunks c
+               WHERE chunks MATCH ?
+                 AND c.note_id != ?
+                 AND NOT EXISTS (
+                     SELECT 1 FROM links
+                     WHERE source_id = ? AND target_id = c.note_id
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM links
+                     WHERE source_id = c.note_id AND target_id = ?
+                 )
+               LIMIT 3""",
+            (fts_query, r["id"], r["id"], r["id"]),
+        )
+        for m in matches:
+            missing.append({"source": r["id"], "target": m["note_id"]})
+    return missing[:100]  # Cap at 100 per run

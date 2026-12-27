@@ -1,0 +1,53 @@
+# Neural Vault self-host: HTTPS reverse proxy with token authentication.
+# Used by the "tls" profile of docker-compose.selfhost.yml.
+# Every value comes from the environment. Do not write secrets in this file.
+#
+#   GET  /health                     open (liveness)
+#   any  /mcp-<path secret>/         MCP, for clients that cannot send headers
+#   any  /mcp  + Bearer token        MCP
+#   any  other path + Bearer token   brain REST API
+
+{$NEURAL_VAULT_DOMAIN} {
+	# "route" keeps the order below. The first matching "handle" wins.
+	route {
+		@health path /health
+		handle @health {
+			reverse_proxy brain:8100
+		}
+
+		# The secret is part of the URL. Treat this URL like a password.
+		@mcp_secret path /mcp-{$NEURAL_VAULT_MCP_PATH_SECRET} /mcp-{$NEURAL_VAULT_MCP_PATH_SECRET}/*
+		handle @mcp_secret {
+			rewrite * /
+			reverse_proxy brain:3334 {
+				header_up Accept "application/json, text/event-stream"
+				header_up -Authorization
+				flush_interval -1
+			}
+		}
+
+		@mcp_bearer {
+			path /mcp /mcp/
+			header Authorization "Bearer {$NEURAL_VAULT_API_TOKEN}"
+		}
+		handle @mcp_bearer {
+			rewrite * /
+			reverse_proxy brain:3334 {
+				header_up Accept "application/json, text/event-stream"
+				header_up -Authorization
+				flush_interval -1
+			}
+		}
+
+		@api header Authorization "Bearer {$NEURAL_VAULT_API_TOKEN}"
+		handle @api {
+			reverse_proxy brain:8100
+		}
+
+		handle {
+			respond "Unauthorized" 401 {
+				close
+			}
+		}
+	}
+}

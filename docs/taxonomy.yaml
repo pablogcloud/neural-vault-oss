@@ -1,0 +1,192 @@
+# Neural Vault Taxonomy — single source of truth
+#
+# Machine-readable taxonomy spec loaded by brain/utils/classification.py.
+# Customize or extend via docs/taxonomy.local.yaml or VAULT_TAXONOMY_OVERLAY.
+#
+# Each note gets EXACTLY ONE primary tag (from a primary_eligible axis) plus
+# zero or more secondary tags (from any axis).
+
+version: 2
+last_updated: "2026-12-25"
+
+axes:
+  # ---------------------------------------------------------------------------
+  # Axis 0 — kind: epistemic TYPE of the note (v2 PRIMARY axis)
+  # ---------------------------------------------------------------------------
+  kind:
+    description: >-
+      What KIND of knowledge this note is, independent of its subject, industry,
+      or practice domain. Choose the single best-fit value; use `unsorted` when
+      genuinely uncertain.
+    primary_eligible: true
+    values:
+      solution:
+        description: >-
+          A named failure or root-cause that was RESOLVED here — the fix.
+          Pairs with a problem/finding it solves (solution_to link).
+        examples:
+          - "Fixed SQLite WAL contention by switching backup script to conn.backup()"
+          - "Root cause was a stale manifest; clearing the cache resolved it"
+      problem:
+        description: >-
+          A bug, incident, or blocker OBSERVED but NOT fixed in this note.
+        examples:
+          - "Vector search intermittently fails when candidate pool exceeds limit"
+          - "Ingest queue backs up when worker process stalls"
+      finding:
+        description: >-
+          A work-session OBSERVATION from examining how a codebase, config, or
+          system behaves.
+        examples:
+          - "Benchmark shows hybrid BM25 + vector outperforms vector-only on exact IDs"
+          - "Inventory of backend microservices and their database engines"
+      implementation:
+        description: >-
+          A feature or capability that was BUILT, with no bug named.
+        examples:
+          - "Implemented human-in-the-loop review queue and provenance API"
+          - "Added /ingest/reclassify preserve_existing_tags flag"
+      lesson:
+        description: >-
+          A durable, reusable RULE, guard, or best-practice that governs how
+          future work is done.
+        examples:
+          - "Always take an online SQLite backup before running schema migrations"
+          - "Pin GitHub Actions to 40-char commit SHAs"
+      preference:
+        description: >-
+          A standing user or team preference for tools, style, communication,
+          or workflow defaults.
+        examples:
+          - "Prefer surgical edits over full-file rewrites"
+          - "Keep responses concise without filler"
+      procedure:
+        description: >-
+          A repeatable step-by-step operational runbook, checklist, or deploy
+          procedure.
+        examples:
+          - "Zero-downtime reverse proxy reload checklist"
+          - "Database backup and restore runbook"
+      handoff:
+        description: >-
+          A session handoff or continuation note capturing in-progress state,
+          blockers, and next steps for another agent or later session.
+        examples:
+          - "Handoff: staging deploy verified, pending DNS cutover"
+      skill:
+        description: >-
+          Reusable agent skill definition or procedural capability synced from
+          an agent skills catalog or promoted from a verified procedure.
+        examples:
+          - "Docker Compose security hardening skill"
+          - "API contract verification skill"
+      insight:
+        description: >-
+          A cross-cutting insight, synthesis, or non-obvious realization drawn
+          from working sessions.
+        examples:
+          - "Separating BM25 stopword stripping from 1-char quoted lookup avoids empty-query regressions"
+      cluster:
+        description: >-
+          A synthesized topic cluster summary linking multiple related notes.
+        examples:
+          - "Cluster: Hybrid search ranking and temporal grounding"
+      reference:
+        description: >-
+          External docs, specs, API contracts, pricing, or durable stored data.
+        examples:
+          - "MCP Streamable HTTP transport specification notes"
+          - "PostgreSQL connection pool sizing limits"
+      decision:
+        description: >-
+          A strategic or architectural CHOICE and its rationale.
+        examples:
+          - "Chose SQLite WAL + ONNX local embeddings for zero-cost self-hosting"
+      plan:
+        description: >-
+          Forward-looking roadmap, spec, or next-steps.
+        examples:
+          - "Phase 2 evaluation benchmark harness plan"
+      entity:
+        description: >-
+          A note fundamentally ABOUT a company, project, person, product, or
+          place — its identity, not a how-to.
+        examples:
+          - "Acme Corp organization profile"
+          - "Project Alpha architecture overview"
+      tool:
+        description: >-
+          A tool, CLI, MCP server, or integration capability and how to use it.
+        examples:
+          - "ripgrep flags for fast repository search"
+      artifact:
+        description: >-
+          A raw captured artifact (URL, snippet, transcript, document excerpt).
+        examples:
+          - "Saved architecture diagram excerpt from design review"
+      unsorted:
+        description: >-
+          Fallback when a note genuinely does not fit any specific kind yet.
+        examples:
+          - "Unclassified scratch note awaiting triage"
+
+  # ---------------------------------------------------------------------------
+  # Secondary domain axes (searchable and hub-routable)
+  # ---------------------------------------------------------------------------
+  subject:
+    description: Specific projects, systems, or entities this note belongs to.
+    primary_eligible: false
+    values:
+      neural-vault:
+        description: Neural Vault memory server, CLI, MCP, and 3D viewer.
+      engineering:
+        description: General software engineering systems and repositories.
+      operations:
+        description: Infrastructure, deployments, monitoring, and reliability.
+
+  practice:
+    description: Engineering, design, product, or operational craft discipline.
+    primary_eligible: false
+    values:
+      architecture:
+        description: System design, data modeling, and API contracts.
+      devops:
+        description: Containers, CI/CD, reverse proxies, and observability.
+      security:
+        description: Authentication, authorization, secret hygiene, and auditing.
+      testing:
+        description: Automated tests, benchmarks, and verification harnesses.
+      frontend:
+        description: Web UI, accessibility, WebGL, and interaction craft.
+      data:
+        description: Databases, migrations, search ranking, and embeddings.
+      product:
+        description: Roadmaps, onboarding, UX flows, and specifications.
+
+  industry:
+    description: Market, sector, or external domain context.
+    primary_eligible: false
+    values:
+      ai-agents:
+        description: Agentic workflows, MCP tooling, and LLM evaluation.
+      developer-tools:
+        description: CLIs, editors, SDKs, and developer infrastructure.
+      saas:
+        description: Self-hosted and cloud software operations.
+
+hubs:
+  hub_neural_vault:
+    title: "Hub: Neural Vault"
+    category: subject
+    primary_tag: "subject:neural-vault"
+    description: Central hub for Neural Vault architecture, MCP, and viewer notes.
+  hub_engineering:
+    title: "Hub: Engineering"
+    category: subject
+    primary_tag: "subject:engineering"
+    description: Central hub for backend, frontend, testing, and infrastructure notes.
+  hub_projects:
+    title: "Hub: Projects"
+    category: subject
+    primary_tag: "subject:operations"
+    description: Central hub for active projects, operations, and deliverables.

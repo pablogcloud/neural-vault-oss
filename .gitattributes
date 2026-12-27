@@ -1,0 +1,13 @@
+* text=auto
+bin/vault text eol=lf
+bin/vault-search text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+# These shared contract fixtures have published byte digests for CRLF.
+tests/fixtures/company_vault_search_contract.json text eol=crlf
+tests/fixtures/read-rule-cases.json text eol=crlf

@@ -1,0 +1,1334 @@
+{
+  "env": {
+    "timestamp_utc": "2026-12-27T06:11:45+00:00",
+    "git_sha": "unknown",
+    "python": "3.12.3",
+    "os": "Linux 6.18.33.2-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "cpu_count": 32,
+    "tokenizer": "tiktoken:o200k_base",
+    "embed_backend": "onnx:all-MiniLM-L6-v2",
+    "vector_backend": "sqlite-vec"
+  },
+  "skills": {
+    "benchmark": "skill_selection_token_savings",
+    "env": {
+      "timestamp_utc": "2026-12-27T06:11:48+00:00",
+      "git_sha": "unknown",
+      "python": "3.12.3",
+      "os": "Linux 6.18.33.2-microsoft-standard-WSL2",
+      "machine": "x86_64",
+      "cpu_count": 32,
+      "tokenizer": "tiktoken:o200k_base",
+      "embed_backend": "onnx:all-MiniLM-L6-v2",
+      "vector_backend": "sqlite-vec"
+    },
+    "reference_baseline": {
+      "cognitum_published_12_skills": {
+        "baseline_tokens": 2640,
+        "selected_tokens": 465,
+        "token_savings_pct": 82.4,
+        "source": "https://www.lamlab.ai/cognitum (12 synthetic prompts)"
+      }
+    },
+    "tiers": {
+      "cognitum_parity_12": {
+        "tier": "cognitum_parity_12",
+        "skill_count": 12,
+        "prompt_count": 12,
+        "in_domain_prompts": 12,
+        "negative_control_prompts": 0,
+        "tokenizer": "tiktoken:o200k_base",
+        "embed_backend": "onnx:all-MiniLM-L6-v2",
+        "vector_backend": "sqlite-vec",
+        "baseline_tokens_per_prompt": 1514.0,
+        "selected_tokens_top1": 126.2,
+        "selected_tokens_per_prompt": 394.6,
+        "token_savings_top1_pct": 91.67,
+        "token_savings_pct": 73.94,
+        "recall_at_1": 1.0,
+        "recall_at_3": 1.0,
+        "precision_at_1": 1.0,
+        "precision_injected": 0.3333,
+        "negative_control_abstention_rate": null,
+        "latency": {
+          "count": 12,
+          "mean_ms": 20.12,
+          "p50_ms": 20.01,
+          "p95_ms": 21.76,
+          "p99_ms": 21.98
+        },
+        "details": [
+          {
+            "prompt": "My Next.js App Router server action updates PostgreSQL but the page still renders stale RS",
+            "negative_control": false,
+            "expected": [
+              "skill_nextjs_app_router"
+            ],
+            "returned": [
+              "skill_nextjs_app_router",
+              "skill_prisma_migrations",
+              "skill_stripe_webhooks"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 158,
+            "selected_top3_tokens": 400,
+            "latency_ms": 20.08
+          },
+          {
+            "prompt": "We need to add a column and index to a busy PostgreSQL table using Prisma without locking ",
+            "negative_control": false,
+            "expected": [
+              "skill_prisma_migrations"
+            ],
+            "returned": [
+              "skill_prisma_migrations",
+              "skill_postgres_indexing",
+              "skill_nextjs_app_router"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 136,
+            "selected_top3_tokens": 430,
+            "latency_ms": 20.1
+          },
+          {
+            "prompt": "FastAPI async endpoints are causing 502 timeouts in Caddy whenever heavy SQLite or ONNX in",
+            "negative_control": false,
+            "expected": [
+              "skill_fastapi_async"
+            ],
+            "returned": [
+              "skill_fastapi_async",
+              "skill_caddy_reverse_proxy",
+              "skill_stripe_webhooks"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 138,
+            "selected_top3_tokens": 388,
+            "latency_ms": 19.97
+          },
+          {
+            "prompt": "Harden our Docker Compose production stack with non-root users, healthchecks, and log rota",
+            "negative_control": false,
+            "expected": [
+              "skill_docker_compose_hardening"
+            ],
+            "returned": [
+              "skill_docker_compose_hardening",
+              "skill_prisma_migrations",
+              "skill_nextjs_app_router"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 141,
+            "selected_top3_tokens": 435,
+            "latency_ms": 20.17
+          },
+          {
+            "prompt": "Caddy v2 redir inside a handle block failed validation and I need forward_auth without lea",
+            "negative_control": false,
+            "expected": [
+              "skill_caddy_reverse_proxy"
+            ],
+            "returned": [
+              "skill_caddy_reverse_proxy",
+              "skill_stripe_webhooks",
+              "skill_nextjs_app_router"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 144,
+            "selected_top3_tokens": 408,
+            "latency_ms": 22.03
+          },
+          {
+            "prompt": "Set up an isolated git worktree branch for a feature so two agents do not overwrite each o",
+            "negative_control": false,
+            "expected": [
+              "skill_git_worktree_workflow"
+            ],
+            "returned": [
+              "skill_git_worktree_workflow",
+              "skill_github_actions_ci",
+              "skill_docker_compose_hardening"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 73,
+            "selected_top3_tokens": 323,
+            "latency_ms": 19.26
+          },
+          {
+            "prompt": "Write a real-browser Playwright test covering desktop and mobile viewports with zero conso",
+            "negative_control": false,
+            "expected": [
+              "skill_playwright_e2e"
+            ],
+            "returned": [
+              "skill_playwright_e2e",
+              "skill_caddy_reverse_proxy",
+              "skill_prisma_migrations"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 127,
+            "selected_top3_tokens": 407,
+            "latency_ms": 21.54
+          },
+          {
+            "prompt": "Stripe webhook signature verification fails with constructEvent and duplicate retries doub",
+            "negative_control": false,
+            "expected": [
+              "skill_stripe_webhooks"
+            ],
+            "returned": [
+              "skill_stripe_webhooks",
+              "skill_playwright_e2e",
+              "skill_auth_sessions_csrf"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 106,
+            "selected_top3_tokens": 364,
+            "latency_ms": 19.67
+          },
+          {
+            "prompt": "Implement browser cookie authentication with scrypt password hashing, SameSite flags, and ",
+            "negative_control": false,
+            "expected": [
+              "skill_auth_sessions_csrf"
+            ],
+            "returned": [
+              "skill_auth_sessions_csrf",
+              "skill_playwright_e2e",
+              "skill_nextjs_app_router"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 131,
+            "selected_top3_tokens": 416,
+            "latency_ms": 19.5
+          },
+          {
+            "prompt": "Configure strict TypeScript and validate untrusted JSON API responses with Zod schemas ins",
+            "negative_control": false,
+            "expected": [
+              "skill_typescript_strict"
+            ],
+            "returned": [
+              "skill_typescript_strict",
+              "skill_nextjs_app_router",
+              "skill_docker_compose_hardening"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 115,
+            "selected_top3_tokens": 414,
+            "latency_ms": 20.05
+          },
+          {
+            "prompt": "PostgreSQL queue queries are slow; help me inspect EXPLAIN ANALYZE and design a partial co",
+            "negative_control": false,
+            "expected": [
+              "skill_postgres_indexing"
+            ],
+            "returned": [
+              "skill_postgres_indexing",
+              "skill_prisma_migrations",
+              "skill_fastapi_async"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 136,
+            "selected_top3_tokens": 410,
+            "latency_ms": 19.48
+          },
+          {
+            "prompt": "Lock down our GitHub Actions workflow by pinning actions to commit SHAs and setting least-",
+            "negative_control": false,
+            "expected": [
+              "skill_github_actions_ci"
+            ],
+            "returned": [
+              "skill_github_actions_ci",
+              "skill_nextjs_app_router",
+              "skill_git_worktree_workflow"
+            ],
+            "no_match": false,
+            "baseline_tokens": 1514,
+            "selected_top1_tokens": 109,
+            "selected_top3_tokens": 340,
+            "latency_ms": 19.62
+          }
+        ]
+      },
+      "real_scale_60": {
+        "tier": "real_scale_60",
+        "skill_count": 72,
+        "prompt_count": 50,
+        "in_domain_prompts": 45,
+        "negative_control_prompts": 5,
+        "tokenizer": "tiktoken:o200k_base",
+        "embed_backend": "onnx:all-MiniLM-L6-v2",
+        "vector_backend": "sqlite-vec",
+        "baseline_tokens_per_prompt": 6742.0,
+        "selected_tokens_top1": 91.6,
+        "selected_tokens_per_prompt": 274.0,
+        "token_savings_top1_pct": 98.64,
+        "token_savings_pct": 95.94,
+        "recall_at_1": 1.0,
+        "recall_at_3": 1.0,
+        "precision_at_1": 1.0,
+        "precision_injected": 0.3333,
+        "negative_control_abstention_rate": 1.0,
+        "latency": {
+          "count": 50,
+          "mean_ms": 20.92,
+          "p50_ms": 20.77,
+          "p95_ms": 23.11,
+          "p99_ms": 23.9
+        },
+        "details": [
+          {
+            "prompt": "My Next.js App Router server action updates PostgreSQL but the page still renders stale RS",
+            "negative_control": false,
+            "expected": [
+              "skill_nextjs_app_router"
+            ],
+            "returned": [
+              "skill_nextjs_app_router",
+              "skill_react_query_state",
+              "skill_prisma_migrations"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 158,
+            "selected_top3_tokens": 394,
+            "latency_ms": 20.7
+          },
+          {
+            "prompt": "We need to add a column and index to a busy PostgreSQL table using Prisma without locking ",
+            "negative_control": false,
+            "expected": [
+              "skill_prisma_migrations"
+            ],
+            "returned": [
+              "skill_prisma_migrations",
+              "skill_postgres_indexing",
+              "skill_load_testing_k6"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 136,
+            "selected_top3_tokens": 351,
+            "latency_ms": 22.1
+          },
+          {
+            "prompt": "FastAPI async endpoints are causing 502 timeouts in Caddy whenever heavy SQLite or ONNX in",
+            "negative_control": false,
+            "expected": [
+              "skill_fastapi_async"
+            ],
+            "returned": [
+              "skill_fastapi_async",
+              "skill_onnx_inference",
+              "skill_python_asyncio_timeouts"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 138,
+            "selected_top3_tokens": 303,
+            "latency_ms": 21.04
+          },
+          {
+            "prompt": "Harden our Docker Compose production stack with non-root users, healthchecks, and log rota",
+            "negative_control": false,
+            "expected": [
+              "skill_docker_compose_hardening"
+            ],
+            "returned": [
+              "skill_docker_compose_hardening",
+              "skill_linux_disk_cleanup",
+              "skill_secrets_scanning"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 141,
+            "selected_top3_tokens": 307,
+            "latency_ms": 20.61
+          },
+          {
+            "prompt": "Caddy v2 redir inside a handle block failed validation and I need forward_auth without lea",
+            "negative_control": false,
+            "expected": [
+              "skill_caddy_reverse_proxy"
+            ],
+            "returned": [
+              "skill_caddy_reverse_proxy",
+              "skill_dns_spf_email_webhooks",
+              "skill_api_versioning"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 144,
+            "selected_top3_tokens": 309,
+            "latency_ms": 20.1
+          },
+          {
+            "prompt": "Set up an isolated git worktree branch for a feature so two agents do not overwrite each o",
+            "negative_control": false,
+            "expected": [
+              "skill_git_worktree_workflow"
+            ],
+            "returned": [
+              "skill_git_worktree_workflow",
+              "skill_github_actions_ci",
+              "skill_secrets_scanning"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 73,
+            "selected_top3_tokens": 263,
+            "latency_ms": 20.23
+          },
+          {
+            "prompt": "Write a real-browser Playwright test covering desktop and mobile viewports with zero conso",
+            "negative_control": false,
+            "expected": [
+              "skill_playwright_e2e"
+            ],
+            "returned": [
+              "skill_playwright_e2e",
+              "skill_tailwind_tokens",
+              "skill_react_native_perf"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 127,
+            "selected_top3_tokens": 310,
+            "latency_ms": 20.44
+          },
+          {
+            "prompt": "Stripe webhook signature verification fails with constructEvent and duplicate retries doub",
+            "negative_control": false,
+            "expected": [
+              "skill_stripe_webhooks"
+            ],
+            "returned": [
+              "skill_stripe_webhooks",
+              "skill_dns_spf_email_webhooks",
+              "skill_email_deliverability"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 106,
+            "selected_top3_tokens": 282,
+            "latency_ms": 20.87
+          },
+          {
+            "prompt": "Implement browser cookie authentication with scrypt password hashing, SameSite flags, and ",
+            "negative_control": false,
+            "expected": [
+              "skill_auth_sessions_csrf"
+            ],
+            "returned": [
+              "skill_auth_sessions_csrf",
+              "skill_oauth_pkce",
+              "skill_playwright_e2e"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 131,
+            "selected_top3_tokens": 351,
+            "latency_ms": 21.03
+          },
+          {
+            "prompt": "Configure strict TypeScript and validate untrusted JSON API responses with Zod schemas ins",
+            "negative_control": false,
+            "expected": [
+              "skill_typescript_strict"
+            ],
+            "returned": [
+              "skill_typescript_strict",
+              "skill_llm_structured_outputs",
+              "skill_api_versioning"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 115,
+            "selected_top3_tokens": 279,
+            "latency_ms": 20.54
+          },
+          {
+            "prompt": "PostgreSQL queue queries are slow; help me inspect EXPLAIN ANALYZE and design a partial co",
+            "negative_control": false,
+            "expected": [
+              "skill_postgres_indexing"
+            ],
+            "returned": [
+              "skill_postgres_indexing",
+              "skill_prisma_migrations",
+              "skill_nextjs_app_router"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 136,
+            "selected_top3_tokens": 430,
+            "latency_ms": 19.55
+          },
+          {
+            "prompt": "Lock down our GitHub Actions workflow by pinning actions to commit SHAs and setting least-",
+            "negative_control": false,
+            "expected": [
+              "skill_github_actions_ci"
+            ],
+            "returned": [
+              "skill_github_actions_ci",
+              "skill_terraform_state",
+              "skill_secrets_scanning"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 109,
+            "selected_top3_tokens": 286,
+            "latency_ms": 23.01
+          },
+          {
+            "prompt": "Prevent Redis cache stampede when popular keys expire at the same second.",
+            "negative_control": false,
+            "expected": [
+              "skill_redis_caching"
+            ],
+            "returned": [
+              "skill_redis_caching",
+              "skill_react_query_state",
+              "skill_nextjs_app_router"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 107,
+            "selected_top3_tokens": 365,
+            "latency_ms": 21.09
+          },
+          {
+            "prompt": "Configure Kubernetes readiness vs liveness probes and SIGTERM graceful shutdown.",
+            "negative_control": false,
+            "expected": [
+              "skill_kubernetes_probes"
+            ],
+            "returned": [
+              "skill_kubernetes_probes",
+              "skill_docker_compose_hardening",
+              "skill_python_asyncio_timeouts"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 109,
+            "selected_top3_tokens": 323,
+            "latency_ms": 22.18
+          },
+          {
+            "prompt": "Set up Terraform remote state locking with S3 and DynamoDB and plan checks in CI.",
+            "negative_control": false,
+            "expected": [
+              "skill_terraform_state"
+            ],
+            "returned": [
+              "skill_terraform_state",
+              "skill_s3_presigned_uploads",
+              "skill_github_actions_ci"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 96,
+            "selected_top3_tokens": 302,
+            "latency_ms": 21.85
+          },
+          {
+            "prompt": "SQLite FTS5 MATCH throws OperationalError on colons and hyphens; how do I sanitize queries",
+            "negative_control": false,
+            "expected": [
+              "skill_sqlite_fts5_tuning"
+            ],
+            "returned": [
+              "skill_sqlite_fts5_tuning",
+              "skill_rag_hybrid_retrieval",
+              "skill_fastapi_async"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 125,
+            "selected_top3_tokens": 361,
+            "latency_ms": 19.02
+          },
+          {
+            "prompt": "Fix GraphQL N+1 queries using per-request DataLoader instances without cross-user cache le",
+            "negative_control": false,
+            "expected": [
+              "skill_graphql_dataloader"
+            ],
+            "returned": [
+              "skill_graphql_dataloader",
+              "skill_cloudflare_workers",
+              "skill_nextjs_app_router"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 85,
+            "selected_top3_tokens": 316,
+            "latency_ms": 21.96
+          },
+          {
+            "prompt": "Organize Tailwind CSS semantic design tokens and prevent horizontal scroll on 375px mobile",
+            "negative_control": false,
+            "expected": [
+              "skill_tailwind_tokens"
+            ],
+            "returned": [
+              "skill_tailwind_tokens",
+              "skill_design_system_audit",
+              "skill_playwright_e2e"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 101,
+            "selected_top3_tokens": 300,
+            "latency_ms": 20.81
+          },
+          {
+            "prompt": "Implement optimistic mutations with rollback and hierarchical cache keys in TanStack Query",
+            "negative_control": false,
+            "expected": [
+              "skill_react_query_state"
+            ],
+            "returned": [
+              "skill_react_query_state",
+              "skill_redis_caching",
+              "skill_nextjs_app_router"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 100,
+            "selected_top3_tokens": 365,
+            "latency_ms": 19.58
+          },
+          {
+            "prompt": "Audit Supabase Row-Level Security policies on public tables and keep service role keys ser",
+            "negative_control": false,
+            "expected": [
+              "skill_supabase_rls"
+            ],
+            "returned": [
+              "skill_supabase_rls",
+              "skill_design_system_audit",
+              "skill_auth_sessions_csrf"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 89,
+            "selected_top3_tokens": 292,
+            "latency_ms": 21.21
+          },
+          {
+            "prompt": "Make pytest tests deterministic with tmp_path, monkeypatch, and frozen UTC timestamps.",
+            "negative_control": false,
+            "expected": [
+              "skill_python_pytest_fixtures"
+            ],
+            "returned": [
+              "skill_python_pytest_fixtures",
+              "skill_api_versioning",
+              "skill_llm_structured_outputs"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 91,
+            "selected_top3_tokens": 255,
+            "latency_ms": 22.24
+          },
+          {
+            "prompt": "Add OpenTelemetry trace_id correlation and redacted JSON structured logs across HTTP and w",
+            "negative_control": false,
+            "expected": [
+              "skill_opentelemetry_tracing"
+            ],
+            "returned": [
+              "skill_opentelemetry_tracing",
+              "skill_mcp_server_design",
+              "skill_celery_idempotent_jobs"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 100,
+            "selected_top3_tokens": 280,
+            "latency_ms": 23.33
+          },
+          {
+            "prompt": "Implement OAuth 2.1 Authorization Code with S256 PKCE and login CSRF state validation.",
+            "negative_control": false,
+            "expected": [
+              "skill_oauth_pkce"
+            ],
+            "returned": [
+              "skill_oauth_pkce",
+              "skill_auth_sessions_csrf",
+              "skill_rate_limiting"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 93,
+            "selected_top3_tokens": 306,
+            "latency_ms": 22.26
+          },
+          {
+            "prompt": "Upload large files directly from browser to S3 or R2 via presigned PUT URLs.",
+            "negative_control": false,
+            "expected": [
+              "skill_s3_presigned_uploads"
+            ],
+            "returned": [
+              "skill_s3_presigned_uploads",
+              "skill_playwright_e2e",
+              "skill_cloudflare_workers"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 97,
+            "selected_top3_tokens": 297,
+            "latency_ms": 19.84
+          },
+          {
+            "prompt": "Make background worker queues idempotent with exponential backoff jitter and dead-letter q",
+            "negative_control": false,
+            "expected": [
+              "skill_celery_idempotent_jobs"
+            ],
+            "returned": [
+              "skill_celery_idempotent_jobs",
+              "skill_websockets_reconnect",
+              "skill_redis_caching"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 94,
+            "selected_top3_tokens": 279,
+            "latency_ms": 22.09
+          },
+          {
+            "prompt": "Handle WebSocket half-open sockets with ping/pong heartbeats and reconnect backoff cursors",
+            "negative_control": false,
+            "expected": [
+              "skill_websockets_reconnect"
+            ],
+            "returned": [
+              "skill_websockets_reconnect",
+              "skill_cron_lockfile_safety",
+              "skill_celery_idempotent_jobs"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 78,
+            "selected_top3_tokens": 243,
+            "latency_ms": 20.31
+          },
+          {
+            "prompt": "Combine BM25 lexical retrieval and dense embeddings with Reciprocal Rank Fusion and absten",
+            "negative_control": false,
+            "expected": [
+              "skill_rag_hybrid_retrieval"
+            ],
+            "returned": [
+              "skill_rag_hybrid_retrieval",
+              "skill_eval_harness_design",
+              "skill_sqlite_fts5_tuning"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 98,
+            "selected_top3_tokens": 298,
+            "latency_ms": 19.78
+          },
+          {
+            "prompt": "Defend LLM structured JSON extraction against prompt injection and Python bool-as-int bugs",
+            "negative_control": false,
+            "expected": [
+              "skill_llm_structured_outputs"
+            ],
+            "returned": [
+              "skill_llm_structured_outputs",
+              "skill_mcp_server_design",
+              "skill_csv_excel_export"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 90,
+            "selected_top3_tokens": 258,
+            "latency_ms": 22.8
+          },
+          {
+            "prompt": "Run local ONNX Runtime all-MiniLM-L6-v2 embeddings thread-safely with unit normalization.",
+            "negative_control": false,
+            "expected": [
+              "skill_onnx_inference"
+            ],
+            "returned": [
+              "skill_onnx_inference",
+              "skill_vector_quantization",
+              "skill_systemd_services"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 92,
+            "selected_top3_tokens": 275,
+            "latency_ms": 19.24
+          },
+          {
+            "prompt": "Design concise MCP server tools under 12KB payload limits with .well-known/mcp.json discov",
+            "negative_control": false,
+            "expected": [
+              "skill_mcp_server_design"
+            ],
+            "returned": [
+              "skill_mcp_server_design",
+              "skill_api_versioning",
+              "skill_websockets_reconnect"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 86,
+            "selected_top3_tokens": 238,
+            "latency_ms": 19.91
+          },
+          {
+            "prompt": "Use systemd drop-in override files for secrets and ProtectSystem hardening on Linux.",
+            "negative_control": false,
+            "expected": [
+              "skill_systemd_services"
+            ],
+            "returned": [
+              "skill_systemd_services",
+              "skill_docker_compose_hardening",
+              "skill_secrets_scanning"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 102,
+            "selected_top3_tokens": 324,
+            "latency_ms": 21.59
+          },
+          {
+            "prompt": "Plan a zero-downtime DNS cutover with 300s TTL and ACME HTTP-01 TLS certificate verificati",
+            "negative_control": false,
+            "expected": [
+              "skill_dns_tls_cutover"
+            ],
+            "returned": [
+              "skill_dns_tls_cutover",
+              "skill_caddy_reverse_proxy",
+              "skill_dns_spf_email_webhooks"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 110,
+            "selected_top3_tokens": 345,
+            "latency_ms": 17.44
+          },
+          {
+            "prompt": "Optimize Three.js WebGL galaxy rendering with InstancedMesh, DPR caps, and geometry dispos",
+            "negative_control": false,
+            "expected": [
+              "skill_threejs_webgl"
+            ],
+            "returned": [
+              "skill_threejs_webgl",
+              "skill_pdf_generation",
+              "skill_nextjs_app_router"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 91,
+            "selected_top3_tokens": 330,
+            "latency_ms": 20.58
+          },
+          {
+            "prompt": "Build ordered Bayer dithering shaders while keeping WCAG AA contrast and reduced-motion su",
+            "negative_control": false,
+            "expected": [
+              "skill_canvas_dither_shaders"
+            ],
+            "returned": [
+              "skill_canvas_dither_shaders",
+              "skill_tailwind_tokens",
+              "skill_accessibility_a11y"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 98,
+            "selected_top3_tokens": 287,
+            "latency_ms": 19.22
+          },
+          {
+            "prompt": "Fix keyboard focus trapping in modal drawers, ARIA live regions, and native button semanti",
+            "negative_control": false,
+            "expected": [
+              "skill_accessibility_a11y"
+            ],
+            "returned": [
+              "skill_accessibility_a11y",
+              "skill_react_native_perf",
+              "skill_storybook_visual_regression"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 88,
+            "selected_top3_tokens": 237,
+            "latency_ms": 19.87
+          },
+          {
+            "prompt": "Prevent stored XSS in a vanilla JS UI that interpolates database category labels into inne",
+            "negative_control": false,
+            "expected": [
+              "skill_xss_html_sanitization"
+            ],
+            "returned": [
+              "skill_xss_html_sanitization",
+              "skill_nextjs_app_router",
+              "skill_sql_injection_defense"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 91,
+            "selected_top3_tokens": 337,
+            "latency_ms": 22.19
+          },
+          {
+            "prompt": "Add per-IP sliding window rate limiting with 429 Retry-After headers without X-Forwarded-F",
+            "negative_control": false,
+            "expected": [
+              "skill_rate_limiting"
+            ],
+            "returned": [
+              "skill_rate_limiting",
+              "skill_cors_headers_security",
+              "skill_dns_tls_cutover"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 82,
+            "selected_top3_tokens": 276,
+            "latency_ms": 23.18
+          },
+          {
+            "prompt": "Take safe online backups of a live WAL-mode SQLite database without corrupting pages.",
+            "negative_control": false,
+            "expected": [
+              "skill_backup_restore_drills"
+            ],
+            "returned": [
+              "skill_backup_restore_drills",
+              "skill_fastapi_async",
+              "skill_sqlite_fts5_tuning"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 93,
+            "selected_top3_tokens": 356,
+            "latency_ms": 19.72
+          },
+          {
+            "prompt": "Speed up a janky React Native list using FlashList and Reanimated UI-thread worklets.",
+            "negative_control": false,
+            "expected": [
+              "skill_react_native_perf"
+            ],
+            "returned": [
+              "skill_react_native_perf",
+              "skill_react_query_state",
+              "skill_nextjs_app_router"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 82,
+            "selected_top3_tokens": 340,
+            "latency_ms": 20.6
+          },
+          {
+            "prompt": "Fix SwiftUI main-thread warnings with @MainActor view models and Swift actors.",
+            "negative_control": false,
+            "expected": [
+              "skill_ios_swiftui_concurrency"
+            ],
+            "returned": [
+              "skill_ios_swiftui_concurrency",
+              "skill_rust_error_handling",
+              "skill_fastapi_async"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 79,
+            "selected_top3_tokens": 292,
+            "latency_ms": 20.73
+          },
+          {
+            "prompt": "Prevent goroutine leaks in Go using context.Context cancellation and errgroup with -race t",
+            "negative_control": false,
+            "expected": [
+              "skill_go_context_cancellation"
+            ],
+            "returned": [
+              "skill_go_context_cancellation",
+              "skill_playwright_e2e",
+              "skill_rust_error_handling"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 87,
+            "selected_top3_tokens": 289,
+            "latency_ms": 19.53
+          },
+          {
+            "prompt": "Model Rust library errors with thiserror and binary context with anyhow without unwrap pan",
+            "negative_control": false,
+            "expected": [
+              "skill_rust_error_handling"
+            ],
+            "returned": [
+              "skill_rust_error_handling",
+              "skill_mcp_server_design",
+              "skill_onnx_inference"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 75,
+            "selected_top3_tokens": 253,
+            "latency_ms": 20.56
+          },
+          {
+            "prompt": "Configure SPF, DKIM, and DMARC so transactional OTP emails stop landing in spam.",
+            "negative_control": false,
+            "expected": [
+              "skill_email_deliverability"
+            ],
+            "returned": [
+              "skill_email_deliverability",
+              "skill_cron_lockfile_safety",
+              "skill_redis_caching"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 85,
+            "selected_top3_tokens": 263,
+            "latency_ms": 19.88
+          },
+          {
+            "prompt": "Prevent Excel CSV formula injection and stream 100k-row exports without blowing server RAM",
+            "negative_control": false,
+            "expected": [
+              "skill_csv_excel_export"
+            ],
+            "returned": [
+              "skill_csv_excel_export",
+              "skill_websockets_reconnect",
+              "skill_s3_presigned_uploads"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 82,
+            "selected_top3_tokens": 257,
+            "latency_ms": 20.84
+          },
+          {
+            "prompt": "Write safe parameterized SQL queries and escape LIKE wildcards when matching literal note ",
+            "negative_control": false,
+            "expected": [
+              "skill_sql_injection_defense"
+            ],
+            "returned": [
+              "skill_sql_injection_defense",
+              "skill_csv_excel_export",
+              "skill_sqlite_fts5_tuning"
+            ],
+            "no_match": false,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 88,
+            "selected_top3_tokens": 295,
+            "latency_ms": 20.49
+          },
+          {
+            "prompt": "What is the capital city and official currency of Bhutan?",
+            "negative_control": true,
+            "expected": [],
+            "returned": [],
+            "no_match": true,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 0,
+            "selected_top3_tokens": 0,
+            "latency_ms": 21.04
+          },
+          {
+            "prompt": "Give me a traditional sourdough baguette hydration recipe with rye starter.",
+            "negative_control": true,
+            "expected": [],
+            "returned": [],
+            "no_match": true,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 0,
+            "selected_top3_tokens": 0,
+            "latency_ms": 21.19
+          },
+          {
+            "prompt": "Who won the 1974 FIFA World Cup final in Munich?",
+            "negative_control": true,
+            "expected": [],
+            "returned": [],
+            "no_match": true,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 0,
+            "selected_top3_tokens": 0,
+            "latency_ms": 24.45
+          },
+          {
+            "prompt": "Translate the phrase 'good morning my friend' into Japanese romaji.",
+            "negative_control": true,
+            "expected": [],
+            "returned": [],
+            "no_match": true,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 0,
+            "selected_top3_tokens": 0,
+            "latency_ms": 21.5
+          },
+          {
+            "prompt": "How many moons orbit Jupiter and which four did Galileo discover?",
+            "negative_control": true,
+            "expected": [],
+            "returned": [],
+            "no_match": true,
+            "baseline_tokens": 6742,
+            "selected_top1_tokens": 0,
+            "selected_top3_tokens": 0,
+            "latency_ms": 21.67
+          }
+        ]
+      }
+    }
+  },
+  "closed_loop": {
+    "benchmark": "closed_loop_reliability",
+    "env": {
+      "timestamp_utc": "2026-12-27T06:11:52+00:00",
+      "git_sha": "unknown",
+      "python": "3.12.3",
+      "os": "Linux 6.18.33.2-microsoft-standard-WSL2",
+      "machine": "x86_64",
+      "cpu_count": 32,
+      "tokenizer": "tiktoken:o200k_base",
+      "embed_backend": "onnx:all-MiniLM-L6-v2",
+      "vector_backend": "sqlite-vec"
+    },
+    "metrics": {
+      "cross_agent_oneshot_recall": {
+        "cases": 20,
+        "problem_or_solution_top3_rate": 1.0,
+        "exact_solution_delivered_rate": 1.0,
+        "latency": {
+          "count": 20,
+          "mean_ms": 27.07,
+          "p50_ms": 25.03,
+          "p95_ms": 40.84,
+          "p99_ms": 47.17
+        }
+      },
+      "stuck_loop_rescue": {
+        "stuck_cases": 20,
+        "rescue_hit_rate": 1.0,
+        "negative_control_cases": 10,
+        "negative_control_specificity": 1.0,
+        "latency": {
+          "count": 20,
+          "mean_ms": 6.45,
+          "p50_ms": 5.64,
+          "p95_ms": 10.02,
+          "p99_ms": 15.95
+        }
+      },
+      "supersession_and_freshness": {
+        "cases": 15,
+        "canonical_outranks_superseded_rate": 1.0,
+        "stale_or_superseded_handled_rate": 1.0
+      },
+      "review_gating_and_abstention": {
+        "pending_notes_tested": 15,
+        "pending_leak_count": 0,
+        "pending_leak_rate": 0.0,
+        "ood_queries_tested": 20,
+        "honest_abstention_rate": 0.85
+      }
+    }
+  },
+  "scale": {
+    "benchmark": "scale_and_latency",
+    "env": {
+      "timestamp_utc": "2026-12-25T03:23:06+00:00",
+      "git_sha": "pre-export",
+      "python": "3.12.10",
+      "os": "Windows 11",
+      "machine": "AMD64",
+      "cpu_count": 32,
+      "tokenizer": "tiktoken:o200k_base",
+      "embed_backend": "deterministic-hash-384",
+      "vector_backend": "bm25+synaptic-graph (sqlite-wal)"
+    },
+    "dataset": {
+      "notes": 50000,
+      "edges_requested": 300000,
+      "edges_inserted": 298565,
+      "pending_notes": 100,
+      "build_seconds": 15.69,
+      "db_size_mb": 163.07,
+      "process_rss_mb": 189.9,
+      "marginal_monthly_cost_usd": 0.0
+    },
+    "endpoints": {
+      "search_v2": {
+        "count": 50,
+        "mean_ms": 107.23,
+        "p50_ms": 109.25,
+        "p95_ms": 151.93,
+        "p99_ms": 166.73,
+        "hit_rate": 1.0
+      },
+      "brief": {
+        "count": 25,
+        "mean_ms": 831.9,
+        "p50_ms": 806.82,
+        "p95_ms": 1192.2,
+        "p99_ms": 1262.46
+      },
+      "stuck_check": {
+        "count": 25,
+        "mean_ms": 49.53,
+        "p50_ms": 49.02,
+        "p95_ms": 63.43,
+        "p99_ms": 63.94
+      },
+      "review_queue": {
+        "count": 25,
+        "mean_ms": 79.87,
+        "p50_ms": 81.39,
+        "p95_ms": 90.46,
+        "p99_ms": 91.13
+      }
+    }
+  },
+  "locomo": {
+    "benchmark": "locomo_cat1_to_4",
+    "dataset": {
+      "source": "https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json",
+      "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+      "categories_included": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "env": {
+      "timestamp_utc": "2026-12-25T03:45:33+00:00",
+      "git_sha": "pre-export",
+      "python": "3.12.10",
+      "os": "Windows 11",
+      "machine": "AMD64",
+      "cpu_count": 32,
+      "tokenizer": "tiktoken:o200k_base",
+      "embed_backend": "onnx:all-MiniLM-L6-v2",
+      "vector_backend": "numpy-exact-l2"
+    },
+    "published_baselines": {
+      "cognitum_original_cognition": {
+        "overall_pct": 50.3,
+        "budget_tokens": 1024,
+        "note": "Shipped product (lamlab.ai/cognitum)"
+      },
+      "zep": {
+        "overall_pct": 64.5,
+        "budget_tokens": 1024,
+        "note": "Published LoCoMo Cat 1-4"
+      },
+      "cognitum_alexander_experimental": {
+        "overall_pct": 66.3,
+        "budget_tokens": 1024,
+        "note": "Unshipped experimental system"
+      },
+      "hindsight": {
+        "overall_pct": 15.5,
+        "budget_tokens": 1024,
+        "note": "Published comparison baseline"
+      }
+    },
+    "overall": {
+      "questions_evaluated": 1540,
+      "conversations_evaluated": 10,
+      "token_budget": 1024,
+      "max_context_tokens_observed": 1024,
+      "avg_context_tokens": 1014.1,
+      "evidence_recall_pct": 74.88,
+      "evidence_any_hit_pct": 82.01,
+      "retrieval_latency": {
+        "count": 1540,
+        "mean_ms": 33.17,
+        "p50_ms": 31.85,
+        "p95_ms": 45.57,
+        "p99_ms": 54.67
+      },
+      "reader_model": "local-model-alias-withheld",
+      "judge_model": "local-model-alias-withheld",
+      "token_f1_pct": 48.91,
+      "exact_match_pct": 21.62,
+      "llm_judge_accuracy_pct": 61.69,
+      "exact_match_mode": "strict_normalized"
+    },
+    "by_category": {
+      "cat1_multi_hop": {
+        "count": 282,
+        "evidence_recall_pct": 47.06,
+        "evidence_any_hit_pct": 75.18,
+        "avg_context_tokens": 1014.7,
+        "token_f1_pct": 28.49,
+        "exact_match_pct": 5.32,
+        "llm_judge_accuracy_pct": 31.56
+      },
+      "cat2_temporal": {
+        "count": 321,
+        "evidence_recall_pct": 79.36,
+        "evidence_any_hit_pct": 82.24,
+        "avg_context_tokens": 1014.5,
+        "token_f1_pct": 57.29,
+        "exact_match_pct": 22.43,
+        "llm_judge_accuracy_pct": 54.52
+      },
+      "cat3_open_domain": {
+        "count": 96,
+        "evidence_recall_pct": 46.66,
+        "evidence_any_hit_pct": 58.33,
+        "avg_context_tokens": 1015.1,
+        "token_f1_pct": 18.91,
+        "exact_match_pct": 5.21,
+        "llm_judge_accuracy_pct": 40.62
+      },
+      "cat4_single_hop": {
+        "count": 841,
+        "evidence_recall_pct": 85.71,
+        "evidence_any_hit_pct": 86.92,
+        "avg_context_tokens": 1013.7,
+        "token_f1_pct": 55.98,
+        "exact_match_pct": 28.66,
+        "llm_judge_accuracy_pct": 76.93
+      }
+    }
+  },
+  "updated_at_utc": "2026-12-27T06:11:52+00:00"
+}

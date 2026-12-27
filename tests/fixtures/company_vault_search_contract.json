@@ -1,0 +1,52 @@
+[
+  {
+    "note_id": "native-note",
+    "title": "Native wave1r2sentinel",
+    "category": "general",
+    "score": 0.8285714285714286,
+    "synaptic_score": 0.0,
+    "snippet": "native body wave1r2sentinel",
+    "categorization_status": "completed",
+    "categorization_confidence": null,
+    "source_ref": null,
+    "generation": null,
+    "tags": [
+      "topic:pm-knowledge:not-a-source-ref"
+    ],
+    "sensitivity": "unknown",
+    "project_ids": [],
+    "division": null,
+    "reader_grants": [],
+    "publication_state": "quarantine",
+    "valid_until": null,
+    "owner": null,
+    "updated_at": "2026-11-01T00:00:00+00:00",
+    "source_url": null
+  },
+  {
+    "note_id": "portal-note",
+    "title": "Portal wave1r2sentinel",
+    "category": "general",
+    "score": 0.8239005776007673,
+    "synaptic_score": 0.0,
+    "snippet": "body wave1r2sentinel",
+    "categorization_status": "completed",
+    "categorization_confidence": null,
+    "source_ref": "pm-knowledge:11111111-1111-4111-8111-111111111111",
+    "generation": 1,
+    "tags": [
+      "subject:obra",
+      "source_ref:pm-knowledge:11111111-1111-4111-8111-111111111111",
+      "pm_knowledge_id:11111111-1111-4111-8111-111111111111"
+    ],
+    "sensitivity": "unknown",
+    "project_ids": [],
+    "division": null,
+    "reader_grants": [],
+    "publication_state": "quarantine",
+    "valid_until": null,
+    "owner": null,
+    "updated_at": "2026-11-01T00:00:00+00:00",
+    "source_url": null
+  }
+]

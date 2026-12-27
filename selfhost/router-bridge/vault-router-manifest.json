@@ -1,0 +1,102 @@
+{
+  "manifest_version": 1,
+  "name": "neural-vault",
+  "description": "Persistent agent memory: playbooks, note search, outcome feedback, stuck rescue and ROI ledger.",
+  "base_url_default": "http://localhost:8100",
+  "auth": {
+    "type": "bearer",
+    "header": "Authorization",
+    "token_env": "NEURAL_VAULT_API_TOKEN",
+    "note": "The HTTPS proxy enforces the token. The API port itself has no authentication."
+  },
+  "fail_open": {
+    "enabled": true,
+    "rule": "A timeout, network error or non-2xx response must not block the agent. Continue without memory.",
+    "result_flag": "degraded",
+    "no_match_rule": "no_match is true only when every call worked and nothing matched. A degraded result is not a no-match."
+  },
+  "defaults": {
+    "timeout_ms": {
+      "prime": 2500,
+      "outcome": 3000,
+      "stuck": 2000,
+      "ledger": 3000,
+      "health": 2000
+    }
+  },
+  "capabilities": [
+    {
+      "id": "search",
+      "method": "POST",
+      "path": "/search/v2",
+      "stage": "pre_route",
+      "timeout_ms": 2500,
+      "writes": "recall ledger entry",
+      "adapter_function": "primeContext"
+    },
+    {
+      "id": "playbook_match",
+      "method": "POST",
+      "path": "/playbooks/match",
+      "stage": "pre_route",
+      "timeout_ms": 2500,
+      "writes": "recall ledger entry",
+      "adapter_function": "primeContext"
+    },
+    {
+      "id": "outcome_report",
+      "method": "POST",
+      "path": "/outcomes/report",
+      "stage": "post_task",
+      "timeout_ms": 3000,
+      "writes": "outcome row and freshness fields",
+      "adapter_function": "reportOutcome"
+    },
+    {
+      "id": "stuck_check",
+      "method": "POST",
+      "path": "/stuck/check",
+      "stage": "during_task",
+      "timeout_ms": 2000,
+      "writes": "stuck event",
+      "adapter_function": "checkStuck"
+    },
+    {
+      "id": "session_attribution",
+      "method": "GET",
+      "path": "/ledger/session/{id}",
+      "stage": "post_task",
+      "timeout_ms": 3000,
+      "writes": null,
+      "adapter_function": "getSessionAttribution"
+    },
+    {
+      "id": "roi",
+      "method": "GET",
+      "path": "/ledger/roi",
+      "stage": "reporting",
+      "timeout_ms": 3000,
+      "writes": null,
+      "adapter_function": null
+    },
+    {
+      "id": "refresh_queue",
+      "method": "GET",
+      "path": "/freshness/refresh-queue",
+      "stage": "maintenance",
+      "timeout_ms": 3000,
+      "writes": null,
+      "adapter_function": null
+    },
+    {
+      "id": "health",
+      "method": "GET",
+      "path": "/health",
+      "stage": "startup",
+      "timeout_ms": 2000,
+      "writes": null,
+      "auth_required": false,
+      "adapter_function": null
+    }
+  ]
+}

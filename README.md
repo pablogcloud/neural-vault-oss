@@ -220,9 +220,14 @@ The [benchmark suite](eval/benchmarks/README.md) measures retrieval, token use, 
 
 ## License
 
-Licensed under the **MIT + NO CLAUDE License (MITNC-1.0)** (`SPDX-License-Identifier: LicenseRef-MITNC-1.0`) — see [LICENSE](LICENSE).
+The [Neural Vault Noncommercial Share-Alike License 1.0 (No Claude)](LICENSE) makes the source available for **noncommercial use only**. It is a custom license (`LicenseRef-Neural-Vault-NC-SA-No-Claude-1.0`).
 
-Everyone outside Anthropic, PBC and its affiliates may use, copy, modify, merge, publish, distribute, sublicense, and sell copies of this work freely under MIT terms. Anthropic, PBC, its affiliates, personnel, and automated systems/crawlers are expressly excluded from using, deploying, or training on this work.
+- **Personal use.** You can run your own Vault and keep private, noncommercial experiments to yourself.
+- **Sharing and hosting.** If you give someone a copy or let others use the software over a network, publish the complete source for that exact version under the same license. Give users a direct public link that works without a login or fee. Keep the notices and license, and describe and date your changes.
+- **Binaries and containers.** When distributing copies without the complete source inside, include the source in the same delivery. A companion archive works.
+- **Private data.** Keep notes, credentials, account details and databases private. Use placeholders for any secrets needed to run the code.
+- **Commercial use.** Selling copies, running a paid service, doing client work or using the software in business operations requires separate permission, even if you publish your source. A donation grants no commercial rights.
+- **No Claude.** Section 2 excludes Anthropic and the parties and systems it defines. Independent users retain the choice of tools for their own permitted purposes. That choice gives Anthropic no rights to the work.
 
 ## Support
 

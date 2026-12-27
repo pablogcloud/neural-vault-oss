@@ -1,23 +1,104 @@
-MIT + NO CLAUDE License (MITNC-1.0)
-SPDX-License-Identifier: LicenseRef-MITNC-1.0
+Neural Vault Noncommercial Share-Alike License 1.0 (No Claude)
+SPDX-License-Identifier: LicenseRef-Neural-Vault-NC-SA-No-Claude-1.0
 
 Copyright (c) 2026 Neural Vault Contributors
 
-Permission is hereby granted, free of charge, to any person or entity — EXCEPT
-any Excluded Party defined below — obtaining a copy of this software, source
-code, research, prose, documentation, benchmarks, datasets, weights,
-configurations, and associated files (the "Work"), to deal in the Work without
-restriction, including without limitation the rights to use, copy, modify,
-merge, publish, distribute, sublicense, and/or sell copies of the Work, and to
-permit persons to whom the Work is furnished to do so, subject to the following
-conditions:
+1. NONCOMMERCIAL USE AND PUBLIC SOURCE
 
-1. NOTICE AND FLOW-DOWN.
-The above copyright notice, this permission notice, and Section 2 (NO CLAUDE
-EXCLUSION) shall be included in all copies or substantial portions of the Work.
-Any redistribution, sublicense, or derivative work (including trained weights,
-datasets, or benchmarks derived from the Work) must remain subject to Section 2.
-Any purported license or sublicense to an Excluded Party is void.
+(a) Scope
+
+The "Work" is the Neural Vault software and accompanying source code,
+documentation, research, benchmarks, datasets, weights, configurations and
+other materials offered under this license. A "Modified Version" is a work
+that modifies, adapts or incorporates all or a copyrightable part of the Work.
+Materials identified as separately licensed remain under their own terms.
+
+(b) Permission
+
+Subject to all conditions of this license, the copyright holders grant each
+person or entity other than an Excluded Party a worldwide, royalty-free,
+nonexclusive license to use, run, copy, modify, combine, display, perform,
+distribute and host the Work and Modified Versions for noncommercial purposes
+only. These permissions last for the term of copyright unless terminated
+under this license. You may keep changes private while using them solely for
+your own noncommercial purposes, without sharing copies or giving others
+access to their functionality.
+
+(c) Commercial use
+
+Use for commercial advantage, monetary compensation or the operation of a
+business is commercial use. This includes selling copies or licenses, paid
+hosting, use in a paid or ad-supported product or service, work for paying
+clients and internal business operations. Publishing source does not permit
+commercial use. Such use requires separate permission from the relevant
+rights holders. This license grants no rights to an Excluded Party.
+
+Paying ordinary infrastructure costs for your own noncommercial use does
+not by itself make that use commercial. You may accept voluntary donations
+that confer no access, features, support or other benefit in return.
+Making a donation does not grant commercial rights or separate permission.
+
+(d) Sharing copies and hosting
+
+If you distribute the Work or a Modified Version, in source or any other
+form, or let anyone else use its functionality over a network, directly or
+through another service, you must meet all of the following conditions.
+
+  (i) Make the complete corresponding source for the exact version provided
+  available to the public under this same license, free of charge, without
+  registration or a request for permission. It must be available when you
+  share the version and for as long as you supply copies or provide access.
+  An existing public archive or repository for that exact version can
+  satisfy this public access requirement.
+
+  (ii) Give recipients a prominent, working link to the public source with
+  each distribution. If you distribute a binary, container or other copy
+  that lacks the complete corresponding source, include that source in the
+  same delivery. A companion source archive is sufficient. A link alone
+  is insufficient for these copies.
+
+  For network access, give users a prominent, working link to the source
+  in the service interface or in documentation provided to every user.
+  This includes hosted APIs and services that require sign-in. Network
+  access alone does not require delivery of an archive.
+
+  (iii) Preserve the copyright, attribution and license notices. Include
+  this complete license with all copies or substantial portions of the Work.
+  For a Modified Version, identify the changes and their dates and license
+  the entire Modified Version, including your contributions, under this
+  same license. You may not impose additional legal or technical restrictions
+  on the rights granted here. Each eligible recipient receives these rights
+  directly from the respective rights holders.
+
+  (iv) Keep Section 2 intact. Any redistribution, sublicense or derivative
+  work, including trained weights, datasets or benchmarks derived from the
+  Work, must remain subject to Section 2. Any purported license or sublicense
+  to an Excluded Party is void.
+
+(e) Corresponding source and private data
+
+"Complete corresponding source" means the preferred editable form of the
+covered version, including changes, build and installation scripts, dependency
+information and instructions needed to build, install and run it. A patch
+alone or a link to a different version is insufficient.
+
+You need not publish user notes, prompts, account information, passwords,
+tokens, keys, private databases or other user data. Replace private settings
+with documented placeholders. You need not publish independent programs
+merely because they communicate with the Work through an interface or run
+alongside it. These exceptions do not exempt modifications to the Work or
+authorize commercial use.
+
+(f) Compliance and earlier releases
+
+A breach of Section 1 automatically terminates your rights under this
+license. If you cure an unintentional breach within 30 days of written
+notice, those rights are reinstated. Section 2(d) governs breaches of
+Section 2. Termination does not affect the rights of compliant recipients.
+
+This license applies to versions offered under it. It does not revoke
+permissions already granted under an earlier license or limit rights you
+hold independently under applicable law.
 
 2. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS.
 This Section 2 is a limitation on the scope of the license grant and an express

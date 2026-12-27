@@ -220,13 +220,13 @@ The [benchmark suite](eval/benchmarks/README.md) measures retrieval, token use, 
 
 ## License
 
-The [Neural Vault Noncommercial Share-Alike License 1.0 (No Claude)](LICENSE) makes the source available for **noncommercial use only**. It is a custom license (`LicenseRef-Neural-Vault-NC-SA-No-Claude-1.0`).
+**Personal and internal business use are allowed. You cannot sell or monetize Neural Vault or a modified version.** See the [Neural Vault Share-Alike License 1.1 (No Monetization, No Claude)](LICENSE) (`LicenseRef-Neural-Vault-Share-Alike-1.1`).
 
-- **Personal use.** You can run your own Vault and keep private, noncommercial experiments to yourself.
-- **Sharing and hosting.** If you give someone a copy or let others use the software over a network, publish the complete source for that exact version under the same license. Give users a direct public link that works without a login or fee. Keep the notices and license, and describe and date your changes.
+- **Paid client work.** A business can use the Vault internally and charge for an independent result, such as a report or design. Delivering that result alone does not require publishing your changes.
+- **Sharing and hosting.** You can keep edits private until you share a copy or let someone else use a hosted version, including a coworker on an internal server. Then publish the complete source for that exact version under the same license. Give users a public link that works without a login or fee. For an unchanged release, you can link to its exact public source. Keep the notices and license, and describe and date your changes.
 - **Binaries and containers.** When distributing copies without the complete source inside, include the source in the same delivery. A companion archive works.
 - **Private data.** Keep notes, credentials, account details and databases private. Use placeholders for any secrets needed to run the code.
-- **Commercial use.** Selling copies, running a paid service, doing client work or using the software in business operations requires separate permission, even if you publish your source. A donation grants no commercial rights.
+- **No monetization.** You need separate permission to sell copies, charge for hosting, API access or features, include the Vault in a paid bundle, or earn ad revenue from access. Publishing the source, changing the name or making a donation does not grant that permission.
 - **No Claude.** Section 2 excludes Anthropic and the parties and systems it defines. Independent users retain the choice of tools for their own permitted purposes. That choice gives Anthropic no rights to the work.
 
 ## Support

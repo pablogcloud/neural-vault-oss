@@ -6,7 +6,7 @@ Neural Vault is a self-hosted, single-database memory server for AI coding agent
 
 ## System Topology
 
-![Neural Vault OSS System Architecture](assets/architecture.svg)
+![With the viewer enabled, Caddy routes HTTPS requests to the MCP server, REST API and viewer. The API and background workers share one SQLite database.](assets/architecture.svg)
 
 ### Core Components
 
@@ -23,7 +23,7 @@ Neural Vault is a self-hosted, single-database memory server for AI coding agent
 
 ## Closed-Loop Memory Lifecycle
 
-![Closed-Loop Memory and Provenance Lifecycle](assets/closed-loop-lifecycle.svg)
+![A new note enters search automatically or after approval. Rejected notes stay hidden. A recall receipt links feedback to the result so it can affect future ranking.](assets/closed-loop-lifecycle.svg)
 
 ```mermaid
 sequenceDiagram

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="170" viewBox="0 0 840 170" role="img" aria-labelledby="title desc">
+  <title id="title">Neural Vault</title>
+  <desc id="desc">Shared memory for coding agents.</desc>
+  <style>
+    svg { --paper:#fff; --ink:#14263d; --muted:#435c75; --accent:#214ec3 }
+    @media (prefers-color-scheme:dark) {
+      svg { --paper:#0d1117; --ink:#edf3fb; --muted:#b2c2d6; --accent:#8caeff }
+    }
+    text { fill:var(--ink); font-family:Arial, "Liberation Sans", sans-serif }
+    .name { font:700 86px "Helvetica Neue", Arial, "Liberation Sans", sans-serif; letter-spacing:-3px }
+    .tagline { fill:var(--muted); font-size:32px; letter-spacing:.2px }
+    @media (max-width:540px) { .tagline { font-size:37px } }
+  </style>
+  <rect width="840" height="170" fill="var(--paper)"/>
+  <g transform="translate(4 22)">
+    <path fill="var(--accent)" d="M0 0l48 24v76L0 76z"/>
+    <path fill="var(--ink)" d="M56 24 104 0v76l-48 24z"/>
+    <path fill="var(--accent)" d="M0 86l48 24v13L0 99z"/>
+    <path fill="var(--ink)" d="M56 110l48-24v13l-48 24z"/>
+  </g>
+  <text x="143" y="87" class="name">Neural Vault</text>
+  <text x="147" y="141" class="tagline">Shared memory for coding agents</text>
+</svg>

@@ -1,145 +1,49 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 560" width="1120" height="560" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
-  <defs>
-    <pattern id="bayerDots" width="8" height="8" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="0.8" fill="#1e2436" opacity="0.7"/>
-      <circle cx="6" cy="6" r="0.8" fill="#1e2436" opacity="0.45"/>
-    </pattern>
-    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7aa2f7"/>
-    </marker>
-    <marker id="arrowMint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#73daca"/>
-    </marker>
-    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e0af68"/>
-    </marker>
-  </defs>
-
-  <!-- Obsidian Dither Canvas -->
-  <rect width="1120" height="560" rx="8" fill="#08090c"/>
-  <rect width="1120" height="560" rx="8" fill="url(#bayerDots)"/>
-  <rect x="1" y="1" width="1118" height="558" rx="7" fill="none" stroke="#1e2436" stroke-width="1.5"/>
-
-  <!-- Header -->
-  <text x="32" y="42" fill="#e6edf7" font-size="18" font-weight="700" letter-spacing="1.2">NEURAL VAULT OSS  //  SYSTEM ARCHITECTURE</text>
-  <text x="32" y="62" fill="#7c88a6" font-size="11.5">Self-hosted cross-agent memory, typed knowledge graph, closed-loop recall, and 3D Dither Galaxy Viewer with local SQLite storage</text>
-  <line x1="32" y1="76" x2="1088" y2="76" stroke="#1e2436" stroke-width="1"/>
-
-  <!-- COLUMN 1: AI AGENTS & CLI -->
-  <rect x="32" y="100" width="210" height="390" rx="4" fill="#0d1018" stroke="#25304a" stroke-width="1.2"/>
-  <text x="48" y="124" fill="#7aa2f7" font-size="11" font-weight="700" letter-spacing="1">1. AGENTS &amp; CLIENTS</text>
-  <line x1="48" y1="134" x2="226" y2="134" stroke="#1b2234" stroke-width="1"/>
-
-  <rect x="48" y="148" width="178" height="44" rx="3" fill="#111623" stroke="#2d3b5c"/>
-  <text x="60" y="167" fill="#dce4f5" font-size="12" font-weight="700">Coding Agents (MCP)</text>
-  <text x="60" y="182" fill="#8b97b5" font-size="10">Claude / Codex / Cursor / Gemini</text>
-
-  <rect x="48" y="206" width="178" height="44" rx="3" fill="#111623" stroke="#2d3b5c"/>
-  <text x="60" y="225" fill="#dce4f5" font-size="12" font-weight="700">CLI &amp; Session Hooks</text>
-  <text x="60" y="240" fill="#8b97b5" font-size="10">bin/vault + hooks/*.js</text>
-
-  <rect x="48" y="264" width="178" height="44" rx="3" fill="#111623" stroke="#2d3b5c"/>
-  <text x="60" y="283" fill="#dce4f5" font-size="12" font-weight="700">Agent Router Bridge</text>
-  <text x="60" y="298" fill="#8b97b5" font-size="10">prime / outcome / stuck rescue</text>
-
-  <rect x="48" y="322" width="178" height="44" rx="3" fill="#111623" stroke="#2d3b5c"/>
-  <text x="60" y="341" fill="#dce4f5" font-size="12" font-weight="700">Browser Operator</text>
-  <text x="60" y="356" fill="#8b97b5" font-size="10">/login + 3D Galaxy + Review UI</text>
-
-  <rect x="48" y="390" width="178" height="82" rx="3" fill="#0b0f17" stroke="#1e2a42" stroke-dasharray="3 3"/>
-  <text x="60" y="410" fill="#73daca" font-size="10.5" font-weight="700">DISCOVERY &amp; SETUP</text>
-  <text x="60" y="427" fill="#9aa7c5" font-size="10">GET /.well-known/mcp.json</text>
-  <text x="60" y="443" fill="#9aa7c5" font-size="10">sh selfhost/setup.sh</text>
-  <text x="60" y="459" fill="#9aa7c5" font-size="10">vault init &amp; vault doctor</text>
-
-  <!-- COLUMN 2: EDGE & AUTH BOUNDARY -->
-  <rect x="278" y="100" width="200" height="390" rx="4" fill="#0d1018" stroke="#25304a" stroke-width="1.2"/>
-  <text x="294" y="124" fill="#e0af68" font-size="11" font-weight="700" letter-spacing="1">2. AUTH &amp; EDGE GATE</text>
-  <line x1="294" y1="134" x2="462" y2="134" stroke="#1b2234" stroke-width="1"/>
-
-  <rect x="294" y="148" width="168" height="72" rx="3" fill="#12151f" stroke="#473c26"/>
-  <text x="306" y="168" fill="#f2d08b" font-size="11.5" font-weight="700">Caddy TLS / Viewer</text>
-  <text x="306" y="185" fill="#9aa7c5" font-size="10">--profile tls | viewer</text>
-  <text x="306" y="200" fill="#9aa7c5" font-size="10">forward_auth /auth/verify</text>
-  <text x="306" y="213" fill="#9aa7c5" font-size="10">Same-origin CSRF check</text>
-
-  <rect x="294" y="236" width="168" height="72" rx="3" fill="#12151f" stroke="#2d3b5c"/>
-  <text x="306" y="256" fill="#dce4f5" font-size="11.5" font-weight="700">App Bearer &amp; CORS</text>
-  <text x="306" y="273" fill="#9aa7c5" font-size="10">VAULT_API_TOKEN gate</text>
-  <text x="306" y="288" fill="#9aa7c5" font-size="10">VAULT_CORS_ORIGINS</text>
-  <text x="306" y="301" fill="#9aa7c5" font-size="10">Scrypt + optional TOTP</text>
-
-  <rect x="294" y="324" width="168" height="82" rx="3" fill="#12151f" stroke="#362c4a"/>
-  <text x="306" y="344" fill="#cba6f7" font-size="11.5" font-weight="700">Org Mode (Optional)</text>
-  <text x="306" y="361" fill="#9aa7c5" font-size="10">COMPANY_VAULT=1</text>
-  <text x="306" y="376" fill="#9aa7c5" font-size="10">EdDSA X-Vault-Identity</text>
-  <text x="306" y="391" fill="#9aa7c5" font-size="10">Org units &amp; rights labels</text>
-
-  <rect x="294" y="422" width="168" height="50" rx="3" fill="#0b0f17" stroke="#243832"/>
-  <text x="306" y="442" fill="#73daca" font-size="10.5" font-weight="700">RECALL VISIBILITY</text>
-  <text x="306" y="458" fill="#9aa7c5" font-size="10">Pending notes stay hidden</text>
-
-  <!-- COLUMN 3: FASTAPI BRAIN + MCP + WORKERS -->
-  <rect x="514" y="100" width="270" height="390" rx="4" fill="#0d1018" stroke="#2d4468" stroke-width="1.3"/>
-  <text x="530" y="124" fill="#73daca" font-size="11" font-weight="700" letter-spacing="1">3. BRAIN API + MCP (:8100 / :3334)</text>
-  <line x1="530" y1="134" x2="768" y2="134" stroke="#1b2234" stroke-width="1"/>
-
-  <rect x="530" y="148" width="238" height="68" rx="3" fill="#111926" stroke="#294854"/>
-  <text x="542" y="167" fill="#94e2d5" font-size="11.5" font-weight="700">Hybrid Retrieval Engine</text>
-  <text x="542" y="183" fill="#9aa7c5" font-size="10">/search/v2  /brief  /stuck/check</text>
-  <text x="542" y="198" fill="#9aa7c5" font-size="10">FTS5 BM25 + ONNX MiniLM-L6-v2 + RRF</text>
-  <text x="542" y="211" fill="#7c88a6" font-size="9.5">Stopword filter · Freshness · Plasticity</text>
-
-  <rect x="530" y="228" width="238" height="68" rx="3" fill="#111926" stroke="#2d3b5c"/>
-  <text x="542" y="247" fill="#7aa2f7" font-size="11.5" font-weight="700">Review &amp; Provenance API</text>
-  <text x="542" y="263" fill="#9aa7c5" font-size="10">/review/queue  /review/activity</text>
-  <text x="542" y="278" fill="#9aa7c5" font-size="10">/review/notes/{id}  /usage  /graph</text>
-  <text x="542" y="291" fill="#7c88a6" font-size="9.5">Approve · Promote to Skill · Soft Reject</text>
-
-  <rect x="530" y="308" width="238" height="68" rx="3" fill="#111926" stroke="#2d3b5c"/>
-  <text x="542" y="327" fill="#e6edf7" font-size="11.5" font-weight="700">Ingest &amp; Knowledge Hygiene</text>
-  <text x="542" y="343" fill="#9aa7c5" font-size="10">Sessions · Outcomes · Playbooks · Skills</text>
-  <text x="542" y="358" fill="#9aa7c5" font-size="10">Write-time dedup · Temporal grounding</text>
-  <text x="542" y="371" fill="#7c88a6" font-size="9.5">Pluggable LLM classifier (or rules-only)</text>
-
-  <rect x="530" y="388" width="238" height="84" rx="3" fill="#101521" stroke="#25304a"/>
-  <text x="542" y="407" fill="#e0af68" font-size="11.5" font-weight="700">Background Workers</text>
-  <text x="542" y="423" fill="#9aa7c5" font-size="10">embed_worker · link_worker · tier_worker</text>
-  <text x="542" y="438" fill="#9aa7c5" font-size="10">lint_worker · cluster_worker · patterns</text>
-  <text x="542" y="455" fill="#7c88a6" font-size="9.5">Separate process (never blocks HTTP loop)</text>
-
-  <!-- COLUMN 4: SINGLE SQLITE + 3D VIEWER -->
-  <rect x="820" y="100" width="268" height="224" rx="4" fill="#0d1018" stroke="#2b4a42" stroke-width="1.3"/>
-  <text x="836" y="124" fill="#9ece6a" font-size="11" font-weight="700" letter-spacing="1">4. SINGLE SQLITE WAL STORE</text>
-  <line x1="836" y1="134" x2="1072" y2="134" stroke="#1b2234" stroke-width="1"/>
-  <text x="836" y="156" fill="#dce4f5" font-size="11.5" font-weight="700">brain.db (zero external DB)</text>
-  <text x="836" y="177" fill="#9aa7c5" font-size="10">• notes + review_status + provenance</text>
-  <text x="836" y="195" fill="#9aa7c5" font-size="10">• chunks (FTS5 BM25 full-text index)</text>
-  <text x="836" y="213" fill="#9aa7c5" font-size="10">• vec_chunks_v2 (384-dim embeddings)</text>
-  <text x="836" y="231" fill="#9aa7c5" font-size="10">• links (typed synaptic edges)</text>
-  <text x="836" y="249" fill="#9aa7c5" font-size="10">• recall_ledger + note_outcomes</text>
-  <text x="836" y="267" fill="#9aa7c5" font-size="10">• playbooks + agent_config_manifest</text>
-  <text x="836" y="294" fill="#9ece6a" font-size="10">50k notes = 163 MB WAL · 190 MB RSS</text>
-  <text x="836" y="310" fill="#7c88a6" font-size="9.5">Online backup via sqlite3 conn.backup()</text>
-
-  <rect x="820" y="340" width="268" height="150" rx="4" fill="#0d1018" stroke="#3c2f59" stroke-width="1.3"/>
-  <text x="836" y="364" fill="#bb9af7" font-size="11" font-weight="700" letter-spacing="1">5. 3D DITHER GALAXY VIEWER</text>
-  <line x1="836" y1="374" x2="1072" y2="374" stroke="#1b2234" stroke-width="1"/>
-  <text x="836" y="396" fill="#dce4f5" font-size="11" font-weight="700">viewer/index.html (Three.js)</text>
-  <text x="836" y="415" fill="#9aa7c5" font-size="10">• OutputPass + 4x4 Bayer Dither Shader</text>
-  <text x="836" y="432" fill="#9aa7c5" font-size="10">• Live Cross-Agent Provenance Inspector</text>
-  <text x="836" y="449" fill="#9aa7c5" font-size="10">• Review Queue &amp; 30d Activity Drawer</text>
-  <text x="836" y="466" fill="#9aa7c5" font-size="10">• 1-click Approve / Promote / Reject</text>
-
-  <!-- Arrows -->
-  <line x1="242" y1="190" x2="274" y2="190" stroke="#7aa2f7" stroke-width="1.6" marker-end="url(#arrowBlue)"/>
-  <line x1="242" y1="340" x2="274" y2="340" stroke="#e0af68" stroke-width="1.6" marker-end="url(#arrowAmber)"/>
-  <line x1="478" y1="215" x2="510" y2="215" stroke="#73daca" stroke-width="1.6" marker-end="url(#arrowMint)"/>
-  <line x1="478" y1="355" x2="510" y2="355" stroke="#7aa2f7" stroke-width="1.6" marker-end="url(#arrowBlue)"/>
-  <line x1="784" y1="210" x2="816" y2="210" stroke="#73daca" stroke-width="1.6" marker-end="url(#arrowMint)"/>
-  <line x1="784" y1="410" x2="816" y2="410" stroke="#7aa2f7" stroke-width="1.6" marker-end="url(#arrowBlue)"/>
-
-  <!-- Footer strip -->
-  <line x1="32" y1="510" x2="1088" y2="510" stroke="#1e2436" stroke-width="1"/>
-  <text x="32" y="534" fill="#7c88a6" font-size="10.5">Local fixtures · 98.6% top-1 skill token savings · 20 of 20 linked fixes retrieved · 109 ms median for 50k notes with vector search disabled</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="560" viewBox="0 0 840 560" role="img" aria-labelledby="title desc">
+  <title id="title">Hosted Vault with the browser viewer enabled</title>
+  <desc id="desc">Caddy receives HTTPS requests from agents, REST clients and browsers. The MCP server translates tool calls into requests to the Brain API. The API and background workers use the same SQLite database.</desc>
+  <style>
+    svg { --paper:#f5f8fc; --ink:#14263d; --muted:#435c75; --accent:#214ec3; --wash:#dde8fc }
+    @media (prefers-color-scheme:dark) {
+      svg { --paper:#101923; --ink:#edf3fb; --muted:#b2c2d6; --accent:#8caeff; --wash:#223c68 }
+    }
+    text { fill:var(--ink); font-family:Arial, "Liberation Sans", sans-serif }
+    text { text-anchor:middle; font-size:24px; font-weight:700 }
+    .detail { font-weight:400; fill:var(--muted); font-size:20px }
+    .proxy { fill:var(--paper) }
+    @media (max-width:560px) {
+      text { font-size:30px }
+      .detail { font-size:26px }
+    }
+  </style>
+  <rect width="840" height="560" fill="var(--paper)"/>
+  <text x="150" y="52">MCP client</text>
+  <text x="420" y="52">CLI or REST</text>
+  <text x="690" y="52">Browser</text>
+  <text x="150" y="86" class="detail">Bearer token</text>
+  <text x="420" y="86" class="detail">Bearer token</text>
+  <text x="690" y="86" class="detail">User sign-in</text>
+  <g stroke="var(--accent)" stroke-width="3" fill="none" stroke-linejoin="round">
+    <path d="M150 108v144m-9-14 9 14 9-14"/>
+    <path d="M420 108v144m-9-14 9 14 9-14"/>
+    <path d="M690 108v144m-9-14 9 14 9-14"/>
+  </g>
+  <rect x="34" y="143" width="772" height="70" fill="var(--ink)"/>
+  <text class="proxy" x="420" y="187">Caddy over HTTPS</text>
+  <text x="150" y="295">MCP server</text>
+  <text x="150" y="332" class="detail">Port 3334</text>
+  <text x="420" y="295">Brain API</text>
+  <text x="420" y="332" class="detail">Port 8100</text>
+  <text x="690" y="295">Viewer</text>
+  <text x="690" y="332" class="detail">Graph and review</text>
+  <g stroke="var(--accent)" stroke-width="3" fill="none" stroke-linejoin="round">
+    <path d="M258 287h65m-14-9 14 9-14 9"/>
+    <path d="M582 287h-65m14-9-14 9 14 9"/>
+    <path d="M420 354v18q0 16-16 16H236q-16 0-16 16v26m-9-14 9 14 9-14"/>
+  </g>
+  <rect x="34" y="438" width="372" height="92" fill="var(--wash)"/>
+  <text x="220" y="477">SQLite</text>
+  <text class="detail" x="220" y="512">brain.db</text>
+  <path d="M413 485h86m-72-9-14 9 14 9m58-18 14 9-14 9" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" fill="none"/>
+  <text x="656" y="477">Workers</text>
+  <text x="656" y="512" class="detail">Embeddings and links</text>
 </svg>

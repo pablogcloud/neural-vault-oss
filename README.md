@@ -1,12 +1,14 @@
-# ![Neural Vault · Shared memory for coding agents](docs/assets/neural-vault.png)
+# ![Neural Vault · Shared memory for coding agents](docs/assets/neural-vault.svg)
 
-**Save a fix once and find it from another coding agent.** Neural Vault keeps notes, playbooks, links and feedback in a SQLite database on your own machine or server. You can inspect the graph and approve proposed notes in a browser.
+**Save a fix with one agent and find it with another.** Neural Vault stores notes, playbooks and feedback in SQLite on your own computer or server.
 
-The optional **model router** compares the subscriptions, APIs and local models you confirm. It recommends a model for each task and explains how quality, cost, quotas and offers affect the choice. You can use the Vault without a subscription.
+The optional [model router](#link-subscriptions-and-choose-models) weighs quality, cost, quota resets and discounts across your plans, APIs and local models. The Vault works without a subscription.
 
-[Spare PC](#run-on-a-spare-pc) · [VPS](#run-on-a-vps) · [Connect agents](#connect-your-agents) · [Link subscriptions](#link-subscriptions-and-choose-models) · [Backup](#back-up-and-update) · [Troubleshooting](#troubleshooting) · [Inside the Vault](#how-neural-vault-works) · [Support](#support)
+[Spare PC](#run-on-a-spare-pc) · [VPS](#run-on-a-vps) · [Agents](#connect-your-agents) · [Subscriptions](#link-subscriptions-and-choose-models) · [Backup](#back-up-and-update) · [Troubleshooting](#troubleshooting) · [Architecture](#how-neural-vault-works) · [Support](#support)
 
-![One agent records a build fix. Another retrieves it by symptom and reports whether it helped.](docs/assets/memory-flow.svg)
+![The viewer shows a saved Caddy fix, the problem it solved and the agents that recalled it.](docs/assets/note-provenance.png)
+
+*The demo viewer shows who saved a fix, who used it and whether it helped.* [View full size](docs/assets/note-provenance.png)
 
 ## Choose a host
 
@@ -153,7 +155,12 @@ The router first removes unavailable models and checks that the remaining ones m
 
 ![In the sample inventory, Standard offers the best value for routine coding. Only Deep clears the higher quality threshold for a migration.](docs/assets/routing-example.svg)
 
-In the [sample inventory](docs/agent-router-bundle.md#import-a-confirmed-inventory), remove the optional dates, quota windows and promotion to reproduce the chart. For routine work, the minimum is 70% of the best eligible score. A migration requires 93%. The dashed lines mark these thresholds. A low price cannot make up for a score below the line.
+The bars show quality out of 100. The dashed line marks the minimum score for each task.
+
+- **Routine coding** requires 70% of the best eligible score. Standard clears the line and offers the best value at an estimated $0.024 per task.
+- **Database migration** requires 93% of the best eligible score. Only Deep qualifies, at an estimated $0.300 per task.
+
+To reproduce the chart, remove the optional dates, quota windows and promotion from the [sample inventory](docs/agent-router-bundle.md#import-a-confirmed-inventory).
 
 A plan at 100% use is blocked until reset. Refresh after the reset to confirm the new balance. When offers overlap, only the largest active discount applies. The router never purchases a plan or sends a task to a model.
 
@@ -183,7 +190,13 @@ For `tls`, replace `viewer` with `tls`. For core, omit `--profile viewer`. To pa
 
 ## How Neural Vault works
 
-An agent saves a note through MCP or REST. With review enabled, the note stays hidden until you approve it. When another agent searches, SQLite FTS5 finds matching words and a local embedding model finds related ideas. The server checks visibility before ranking results. If every match is weak, strict search can return an empty list.
+An agent saves a note through MCP or REST. With review enabled, the note stays hidden until you approve it. For example, one agent can record a fix for a stale build cache. Another can find that fix by describing the symptom.
+
+![Agent A saves a note to include the lockfile hash in the cache key. Agent B retrieves it and reports that the build passed.](docs/assets/memory-flow.svg)
+
+### How search ranks notes
+
+SQLite FTS5 finds matching words and a local embedding model finds related ideas. The server checks visibility before ranking results. If every match is weak, strict search can return an empty list. Four signals make up the base score.
 
 ![Search combines keyword and vector matches. The base score gives 40% to match, 25% to strength, 20% to recency and 15% to links.](docs/assets/retrieval.svg)
 
@@ -193,11 +206,10 @@ An agent can report whether a result helped or hurt. That feedback affects later
 
 The viewer shows related notes, who saved them and which agents used them. The queue lets you approve a proposed memory, promote it to a skill or reject it. These screenshots use demonstration data. Your Vault starts empty.
 
-![Graph of demo notes](docs/assets/galaxy-dither.png)
-
-| Note history | Proposed memories |
-| --- | --- |
-| ![Provenance and linked notes](docs/assets/note-provenance.png) | ![Review queue](docs/assets/review-queue.png) |
+| Memory graph | Proposed memories |
+| :---: | :---: |
+| ![Graph of demo notes](docs/assets/galaxy-dither.png) | ![Review queue](docs/assets/review-queue.png) |
+| **Agent activity** | **Browser sign-in** |
 | ![Agent activity](docs/assets/agent-activity.png) | ![Browser sign-in](docs/assets/login-dither.png) |
 
 [See the review controls on a phone](docs/assets/mobile-drawer.png)

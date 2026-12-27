@@ -1,9 +1,9 @@
-Neural Vault Noncommercial Share-Alike License 1.0 (No Claude)
-SPDX-License-Identifier: LicenseRef-Neural-Vault-NC-SA-No-Claude-1.0
+Neural Vault Share-Alike License 1.1 (No Monetization, No Claude)
+SPDX-License-Identifier: LicenseRef-Neural-Vault-Share-Alike-1.1
 
 Copyright (c) 2026 Neural Vault Contributors
 
-1. NONCOMMERCIAL USE AND PUBLIC SOURCE
+1. PERMITTED USE, NO MONETIZATION AND PUBLIC SOURCE
 
 (a) Scope
 
@@ -18,31 +18,43 @@ Materials identified as separately licensed remain under their own terms.
 Subject to all conditions of this license, the copyright holders grant each
 person or entity other than an Excluded Party a worldwide, royalty-free,
 nonexclusive license to use, run, copy, modify, combine, display, perform,
-distribute and host the Work and Modified Versions for noncommercial purposes
-only. These permissions last for the term of copyright unless terminated
-under this license. You may keep changes private while using them solely for
-your own noncommercial purposes, without sharing copies or giving others
-access to their functionality.
+distribute and host the Work and Modified Versions. These permissions last
+for the term of copyright unless terminated under this license.
 
-(c) Commercial use
+Personal use and internal business use are permitted. You may use the Work
+or a Modified Version in a business, including to perform paid client work.
+You may charge for independent results such as reports, designs or software
+you produce. The customer must not receive the Work, a Modified Version or
+access to either as part of the sale. Delivering the independent results
+alone does not trigger Section 1(d).
 
-Use for commercial advantage, monetary compensation or the operation of a
-business is commercial use. This includes selling copies or licenses, paid
-hosting, use in a paid or ad-supported product or service, work for paying
-clients and internal business operations. Publishing source does not permit
-commercial use. Such use requires separate permission from the relevant
-rights holders. This license grants no rights to an Excluded Party.
+You may keep modifications private until you share a copy or provide network
+access to another person as described in Section 1(d).
 
-Paying ordinary infrastructure costs for your own noncommercial use does
-not by itself make that use commercial. You may accept voluntary donations
-that confer no access, features, support or other benefit in return.
-Making a donation does not grant commercial rights or separate permission.
+(c) No sale or monetization
+
+You may not sell, rent, license for a fee or otherwise monetize the Work or
+a Modified Version. This includes charging for copies, hosted access, API
+calls or features, bundling the Work or a Modified Version with a paid
+product or service, and earning advertising revenue from providing access.
+This rule applies even if you rebrand the software, use an intermediary,
+list the software as a free part of a paid offering or publish the source.
+Monetization requires separate permission from the relevant rights holders.
+This license grants no rights to an Excluded Party.
+
+Business savings from internal use, income from the independent results
+described in Section 1(b) and ordinary infrastructure expenses for your own
+instance do not count as monetizing the software. You may accept voluntary
+donations that confer no access, features, support or other benefit in
+return. A donation does not grant permission to monetize the software.
 
 (d) Sharing copies and hosting
 
-If you distribute the Work or a Modified Version, in source or any other
-form, or let anyone else use its functionality over a network, directly or
-through another service, you must meet all of the following conditions.
+If you share a copy of the Work or a Modified Version in any form, or let
+anyone else use its functionality over a network, directly or through
+another service, you must meet all of the following conditions. This includes
+sharing with coworkers or giving them access to an internal server, even
+when access is free, private or limited to signed-in users.
 
   (i) Make the complete corresponding source for the exact version provided
   available to the public under this same license, free of charge, without
@@ -86,8 +98,9 @@ You need not publish user notes, prompts, account information, passwords,
 tokens, keys, private databases or other user data. Replace private settings
 with documented placeholders. You need not publish independent programs
 merely because they communicate with the Work through an interface or run
-alongside it. These exceptions do not exempt modifications to the Work or
-authorize commercial use.
+alongside it. These exceptions do not remove the source requirements for
+covered modifications under Section 1(d) or permit monetization of the Work
+or a Modified Version.
 
 (f) Compliance and earlier releases
 

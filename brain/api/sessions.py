@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import logging
@@ -1379,9 +1380,60 @@ async def continuation_query(req: ContinuationQueryRequest):
     return resp
 
 
+def _close_receipt(session_id: str):
+    """Confirm an exact close for its owner without returning summary or topics."""
+    from fastapi.responses import JSONResponse
+    from brain.auth_company import company_vault_enabled, current_request, get_auth
+
+    owner = None
+    if company_vault_enabled():
+        request = current_request()
+        auth = get_auth(request) if request is not None else None
+        if auth is None or auth.role not in {"admin", "profile"}:
+            raise HTTPException(401, "unauthorized")
+        if auth.role == "profile":
+            owner = getattr(auth.profile, "slug", None)
+            if not owner:
+                raise HTTPException(401, "unauthorized")
+
+    rows = read_query(
+        "SELECT source, ended_at, summary, topics FROM sessions WHERE id = ?", (session_id,)
+    )
+    if not rows:
+        raise HTTPException(404, "Session not found")
+    row = rows[0]
+    if owner is not None and row["source"] != owner:
+        raise HTTPException(403, "session profile mismatch")
+
+    ended = row["ended_at"]
+    closed = isinstance(ended, str) and bool(ended.strip())
+    digest = None
+    if closed:
+        try:
+            topics = json.loads(row["topics"])
+        except (TypeError, ValueError, RecursionError):
+            topics = None
+        summary = row["summary"]
+        if (isinstance(topics, list) and all(isinstance(t, str) and _is_unicode_scalar_text(t) for t in topics)
+                and (summary is None or isinstance(summary, str) and _is_unicode_scalar_text(summary))):
+            # The CLI uses the same ordered encoding. None and "" are distinct.
+            payload = json.dumps([session_id, summary, topics], ensure_ascii=True, separators=(",", ":"))
+            digest = hashlib.sha256(payload.encode("ascii")).hexdigest()
+
+    return JSONResponse(
+        {"schema_version": "end-receipt.v1", "session_id": session_id,
+         "lifecycle_status": "closed" if closed else "open", "digest": digest},
+        headers={"Cache-Control": "no-store", "Vary": "Authorization"},
+    )
+
+
 @router.get("/{session_id}/capture-status", response_model=CaptureStatusResponse)
-async def capture_status(session_id: str):
-    """Return semantic capture counts without reading or exposing raw content."""
+async def capture_status(session_id: str, receipt: Optional[str] = None):
+    """Return the standard counts, or an owner-only receipt for an uncertain close."""
+    if receipt is not None:
+        if receipt != "close":
+            raise HTTPException(422, "Invalid receipt type.")
+        return await asyncio.to_thread(_close_receipt, session_id)
     rows = read_query(
         """SELECT
                s.id AS session_id,
@@ -1596,6 +1648,32 @@ def _metadata_tags(metadata) -> list:
 _DEFAULT_WRITE_QUERY = write_query
 
 
+def _replay_lesson(conn, session_id, replay, now):
+    """Reuse the artifact and restore work only when no worker can finish it.
+
+    The caller holds BEGIN IMMEDIATE. Keep prior failed/drained attempts for
+    diagnostics and leave already ingested, pending and in-flight jobs alone.
+    """
+    prior = conn.execute(
+        "SELECT id, ingested FROM session_artifacts WHERE session_id=? AND type='insight' "
+        "AND content=? AND metadata=? AND source_url IS ? ORDER BY ingested DESC, id LIMIT 1",
+        (session_id, *replay),
+    ).fetchone()
+    if prior is None:
+        return None
+    aid = int(prior[0])
+    if not prior[1]:
+        conn.execute(
+            """INSERT INTO ingest_queue (artifact_id, priority, created_at)
+               SELECT ?, 1, ? WHERE NOT EXISTS (
+                   SELECT 1 FROM ingest_queue
+                   WHERE artifact_id=? AND status IN ('pending','processing')
+               )""",
+            (aid, now, aid),
+        )
+    return aid
+
+
 def _store_capture(session_id, sql, params, priority, now, *, replay=None):
     """Store the artifact and the queue entry together on one SQLite connection."""
     enqueue = {
@@ -1611,13 +1689,9 @@ def _store_capture(session_id, sql, params, priority, now, *, replay=None):
     with transaction(immediate=True) as conn:
         _company_require_write(session_id)
         if replay is not None:
-            prior = conn.execute(
-                "SELECT id FROM session_artifacts WHERE session_id=? AND type='insight' "
-                "AND content=? AND metadata=? AND source_url IS ? LIMIT 1",
-                (session_id, *replay),
-            ).fetchone()
-            if prior:
-                return int(prior[0])
+            aid = _replay_lesson(conn, session_id, replay, now)
+            if aid is not None:
+                return aid
         aid = conn.execute(sql, params).lastrowid
         conn.execute(enqueue, (aid, *queue_values))
         return aid

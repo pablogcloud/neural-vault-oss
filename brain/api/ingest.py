@@ -1179,35 +1179,32 @@ async def flush_ingest_batch(req: FlushBatchRequest) -> Dict[str, Any]:
             (),
         )
 
-    # Pull next batch of pending rows joined with their artifact
+    # A local classification does not create a note. Leave verified lessons
+    # pending for the ingestion worker even when the rest of the queue drains.
     rows = read_query(
         """SELECT iq.id AS job_id, iq.artifact_id, iq.priority, iq.created_at,
                   sa.type AS artifact_type, sa.source_url
            FROM ingest_queue iq
            JOIN session_artifacts sa ON iq.artifact_id = sa.id
            WHERE iq.status = 'pending'
+             AND NOT (sa.type = 'insight' AND instr(sa.content, 'VERIFIED_LESSON polarity=') = 1)
            ORDER BY iq.priority, iq.created_at
            LIMIT ?""",
         (req.max_items,),
     )
 
-    if not rows:
-        return {
-            "drained": 0,
-            "stuck_reset": stuck_reset,
-            "still_pending": 0,
-            "classified": [],
-        }
-
     classified = []
     for r in rows:
         classification = _classify_locally(r["artifact_type"], r["source_url"])
-        write_query(
-            """UPDATE ingest_queue
-               SET status = 'completed', processed_at = ?
-               WHERE id = ?""",
-            (now, r["job_id"]),
-        )
+        with transaction(immediate=True) as conn:
+            changed = conn.execute(
+                """UPDATE ingest_queue
+                   SET status = 'completed', processed_at = ?
+                   WHERE id = ? AND status = 'pending'""",
+                (now, r["job_id"]),
+            ).rowcount
+        if not changed:
+            continue
         classified.append({
             "job_id": r["job_id"],
             "artifact_id": r["artifact_id"],

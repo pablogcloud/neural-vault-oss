@@ -844,30 +844,67 @@ def cmd_session_capture_status(args, cfg):
     print(json.dumps(payload, indent=2, ensure_ascii=False))
 
 
+def _confirm_session_end_after_timeout(cfg, session_id, summary, topics):
+    """Verify a read-only close receipt. Never retry the close itself."""
+    path = f"/sessions/{quote(session_id, safe='')}"
+    try:
+        receipt = api_get(cfg, path + "/capture-status", {"receipt": "close"})
+    except VaultError as error:
+        if error.status_code not in (404, 405):
+            return False
+    except (ValueError, TypeError, AttributeError):
+        return False
+    else:
+        if not isinstance(receipt, dict):
+            return False
+        if receipt.get("schema_version") == "end-receipt.v1":
+            payload = json.dumps([session_id, summary, topics], ensure_ascii=True, separators=(",", ":"))
+            expected = hashlib.sha256(payload.encode("ascii")).hexdigest()
+            return (set(receipt) == {"schema_version", "session_id", "lifecycle_status", "digest"}
+                    and receipt.get("session_id") == session_id
+                    and receipt.get("lifecycle_status") == "closed"
+                    and receipt.get("digest") == expected)
+        # Old servers may ignore the new query option. A closed flag by
+        # itself never proves that this client's summary and topics committed.
+        try:
+            if _validate_capture_status(receipt, session_id)["lifecycle_status"] != "closed":
+                return False
+        except (VaultError, ValueError, TypeError):
+            return False
+
+    # Legacy servers support exact readback for personal and admin clients.
+    try:
+        saved = api_get(cfg, path)
+        if not isinstance(saved, dict):
+            return False
+        recorded = saved.get("topics")
+        if isinstance(recorded, str):
+            recorded = json.loads(recorded)
+    except (VaultError, ValueError, TypeError, RecursionError):
+        return False
+    ended = saved.get("ended_at")
+    return (saved.get("id") == session_id and isinstance(ended, str) and bool(ended.strip())
+            and "summary" in saved and saved["summary"] == summary and recorded == topics)
+
+
 def cmd_session_end(args, cfg):
     session_id = _resolve_session_id(args)
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise VaultError("Invalid session id")
+    encoded_session_id = quote(session_id, safe="")
     topics = [t.strip() for t in (args.topics.split(",") if args.topics else []) if t.strip()]
     try:
         result = api_post(
             cfg,
-            f"/sessions/{session_id}/end",
+            f"/sessions/{encoded_session_id}/end",
             {"summary": args.summary, "topics": topics},
             idempotent=False,
         )
     except VaultTimeout as uncertain:
         # Never repeat an ambiguous POST. A closed flag alone could be
         # another client's close of this same session.
-        try:
-            saved = api_get(cfg, f"/sessions/{quote(session_id, safe='')}")
-            recorded = saved.get("topics")
-            if isinstance(recorded, str):
-                recorded = json.loads(recorded)
-        except (VaultError, ValueError, AttributeError):
+        if not _confirm_session_end_after_timeout(cfg, session_id, args.summary, topics):
             raise uncertain from None
-        if (saved.get("id") != session_id or not saved.get("ended_at")
-                or "summary" not in saved or saved["summary"] != args.summary
-                or recorded != topics):
-            raise
         result = {"session_id": session_id, "status": "closed"}
     print(f"session {result.get('session_id', session_id)}: {result.get('status')}")
 

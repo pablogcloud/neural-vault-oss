@@ -105,11 +105,19 @@ def test_session_end_timeout_accepts_only_matching_close(monkeypatch, tmp_path):
 
     monkeypatch.setitem(fn.__globals__, "SESSION_STATE_DIR", str(tmp_path))
     monkeypatch.setitem(fn.__globals__, "api_post", lost)
-    monkeypatch.setitem(fn.__globals__, "api_get", lambda *args: persisted)
+    def legacy_get(payload):
+        def get(cfg, path, params=None):
+            if path.endswith("/capture-status"):
+                assert params == {"receipt": "close"}
+                raise cli["VaultError"]("Legacy server", status_code=404)
+            return payload
+        return get
+
+    monkeypatch.setitem(fn.__globals__, "api_get", legacy_get(persisted))
     fn(submitted, {})
     assert sent == [False]
     for changed in (dict(id="other"), dict(summary="Different"), dict(ended_at=None), dict(topics="[]")):
-        monkeypatch.setitem(fn.__globals__, "api_get", lambda *args: {**persisted, **changed})
+        monkeypatch.setitem(fn.__globals__, "api_get", legacy_get({**persisted, **changed}))
         with pytest.raises(cli["VaultTimeout"]):
             fn(submitted, {})
     assert len(sent) == 5
@@ -136,8 +144,8 @@ def test_replayed_lesson_has_one_durable_job(monkeypatch, tmp_path):
     with sqlite3.connect(path) as c:
         c.executescript("""
             CREATE TABLE session_artifacts (id INTEGER PRIMARY KEY, session_id, type,
-                content, source_url, metadata, created_at);
-            CREATE TABLE ingest_queue (artifact_id, priority, created_at);
+                content, source_url, metadata, created_at, ingested INTEGER DEFAULT 0);
+            CREATE TABLE ingest_queue (artifact_id, priority, created_at, status TEXT DEFAULT 'pending');
             CREATE TRIGGER stop_queue BEFORE INSERT ON ingest_queue
             BEGIN SELECT RAISE(ABORT, 'injected failure'); END;
         """)

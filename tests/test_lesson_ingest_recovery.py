@@ -1,0 +1,120 @@
+"""A saved lesson must be either ingested or claimable after explicit replay."""
+import asyncio
+import sqlite3
+
+import pytest
+
+from brain import database as db, migrate
+from brain.api import ingest, sessions
+from brain.workers import ingest_worker as worker
+
+
+BODY = (
+    "VERIFIED_LESSON polarity=worked id=abc0123456789def\n"
+    "PROBLEM: A stalled import left a report empty.\n"
+    "RULE: Check the import row count before accepting the report.\n"
+    "EVIDENCE (test): The complete report had exactly five rows.\n"
+    "AGENT: sample\nSESSION: -\n"
+)
+
+
+@pytest.fixture
+def captures(tmp_path, monkeypatch):
+    monkeypatch.delenv("COMPANY_VAULT", raising=False)
+    db._invalidate_connection()
+    path = tmp_path / "isolated.db"
+    monkeypatch.setattr(db, "DB_PATH", path)
+    monkeypatch.setattr(migrate, "DB_PATH", path)
+    monkeypatch.setattr("brain.utils.embeddings.embed", lambda _: None)
+    migrate.init_schema()
+    try:
+        with db.transaction() as conn:
+            conn.execute("INSERT INTO sessions (id,source,started_at) VALUES ('scope','demo','2026-01-01')")
+        yield path
+    finally:
+        db._invalidate_connection()
+
+
+async def capture(text=BODY):
+    req = sessions.InsightRequest(content=text, tags=["demo"])
+    return (await sessions.session_insight("scope", req))["artifact_id"]
+
+
+@pytest.mark.parametrize("state", ["failed", "completed", "missing", "pending", "processing", "ingested"])
+def test_concurrent_replay_restores_only_unfinished_work(captures, state):
+    aid = asyncio.run(capture())
+    with db.transaction() as conn:
+        if state == "missing":
+            conn.execute("DELETE FROM ingest_queue")
+        elif state == "ingested":
+            conn.execute("UPDATE session_artifacts SET ingested=1")
+            conn.execute("UPDATE ingest_queue SET status='completed'")
+        else:
+            conn.execute("UPDATE ingest_queue SET status=?", (state,))
+        before = conn.execute("SELECT * FROM ingest_queue").fetchall()
+
+    async def concurrent():
+        return await asyncio.gather(capture(), capture(), capture())
+
+    assert asyncio.run(concurrent()) == [aid, aid, aid]
+    with db.transaction() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM session_artifacts").fetchone()[0] == 1
+        if state in {"pending", "processing", "ingested"}:
+            assert conn.execute("SELECT * FROM ingest_queue").fetchall() == before
+        jobs = conn.execute(
+            "SELECT artifact_id, priority FROM ingest_queue WHERE status IN ('pending','processing')"
+        ).fetchall()
+        assert [tuple(j) for j in jobs] == ([] if state == "ingested" else [(aid, 1)])
+    if state in {"failed", "completed", "missing"}:
+        assert worker._claim_next_ingest_job()["artifact_id"] == aid
+        assert worker._claim_next_ingest_job() is None
+
+
+def test_replay_rolls_back_queue_failure_without_losing_the_artifact(captures):
+    aid = asyncio.run(capture())
+    with db.transaction() as conn:
+        conn.execute("DELETE FROM ingest_queue")
+        conn.execute("""CREATE TRIGGER stop BEFORE INSERT ON ingest_queue
+                        BEGIN SELECT RAISE(ABORT,'queue unavailable'); END""")
+    with pytest.raises(sqlite3.IntegrityError, match="queue unavailable"):
+        asyncio.run(capture())
+    with db.transaction() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM ingest_queue").fetchone()[0] == 0
+        assert conn.execute("SELECT content FROM session_artifacts WHERE id=?", (aid,)).fetchone()[0] == BODY
+        conn.execute("DROP TRIGGER stop")
+    assert asyncio.run(capture()) == aid
+    assert worker._claim_next_ingest_job()["artifact_id"] == aid
+
+
+def test_local_drain_leaves_verified_lessons_for_the_real_worker(captures):
+    protected = asyncio.run(capture())
+    ordinary = asyncio.run(capture("An ordinary observation."))
+    for expected in (1, 0):
+        result = asyncio.run(ingest.flush_ingest_batch(ingest.FlushBatchRequest()))
+        assert (result["drained"], result["still_pending"]) == (expected, 1)
+    assert db.read_query("SELECT status FROM ingest_queue WHERE artifact_id=?", (ordinary,))[0]["status"] == "completed"
+    assert worker._claim_next_ingest_job()["artifact_id"] == protected
+    assert worker._claim_next_ingest_job() is None
+
+
+def test_failed_artifact_flag_does_not_leave_a_completed_job(captures, monkeypatch):
+    aid = asyncio.run(capture())
+    with db.transaction() as conn:
+        conn.execute("""CREATE TRIGGER stop_flag BEFORE UPDATE OF ingested ON session_artifacts
+                        BEGIN SELECT RAISE(ABORT,'cannot finish'); END""")
+
+    async def ready(*args):
+        pass
+
+    async def stop(*args):
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr("brain.workers._boot.wait_for_health_bind", ready)
+    monkeypatch.setattr(worker, "process_artifact", ready)
+    monkeypatch.setattr(worker.asyncio, "sleep", stop)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(worker.ingest_loop())
+    with db.transaction() as conn:
+        row = conn.execute("SELECT status,processed_at FROM ingest_queue WHERE artifact_id=?", (aid,)).fetchone()
+        assert tuple(row) == ("failed", None)
+        assert conn.execute("SELECT ingested FROM session_artifacts WHERE id=?", (aid,)).fetchone()[0] == 0

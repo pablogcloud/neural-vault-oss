@@ -442,14 +442,17 @@ async def ingest_loop() -> None:
                     break
                 try:
                     await process_artifact(job)
-                    write_query(
-                        "UPDATE ingest_queue SET status = 'completed', processed_at = ? WHERE id = ?",
-                        (datetime.now(timezone.utc).isoformat(), job["id"]),
-                    )
-                    write_query(
-                        "UPDATE session_artifacts SET ingested = 1 WHERE id = ?",
-                        (job["artifact_id"],),
-                    )
+                    # Replays must never see a completed job and a still-unset
+                    # artifact flag between these two writes.
+                    with DB.transaction(immediate=True) as conn:
+                        conn.execute(
+                            "UPDATE ingest_queue SET status = 'completed', processed_at = ? WHERE id = ?",
+                            (datetime.now(timezone.utc).isoformat(), job["id"]),
+                        )
+                        conn.execute(
+                            "UPDATE session_artifacts SET ingested = 1 WHERE id = ?",
+                            (job["artifact_id"],),
+                        )
                 except DatabaseSwappedError as e:
                     # Transient INFRASTRUCTURE condition, not a bad artifact:
                     # brain.db was replaced mid-job, so the write was rolled

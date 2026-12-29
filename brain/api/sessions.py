@@ -2,7 +2,9 @@
 """Session collector -- tracks every Claude conversation."""
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -14,7 +16,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from brain.access import marks_note_access
 from brain.rights import STAFF_SESSION_AUTHOR
-from brain.database import read_query, write_query
+from brain.database import read_query, transaction, write_query
 from brain.models import (
     CaptureStatusResponse,
     CONTINUATION_ID_MAX_LEN,
@@ -657,7 +659,8 @@ async def session_start(req: SessionStart):
     else:
         memory = await build_working_memory(personality=personality)
 
-    recent_rows = read_query(
+    recent_rows = await asyncio.to_thread(
+        read_query,
         """SELECT id, source, topics, summary FROM sessions
            WHERE ended_at IS NOT NULL
            ORDER BY started_at DESC LIMIT 5"""
@@ -702,7 +705,8 @@ async def session_start(req: SessionStart):
         response["identity_warning"] = _IDENTITY_WARNING.format(src=source)
     capped = _enforce_payload_cap(response)
 
-    write_query(
+    await asyncio.to_thread(
+        write_query,
         "INSERT INTO sessions (id, source, started_at) VALUES (?, ?, ?)",
         (session_id, source, now),
     )
@@ -1589,6 +1593,36 @@ def _metadata_tags(metadata) -> list:
     return [t for t in raw if isinstance(t, str)]
 
 
+_DEFAULT_WRITE_QUERY = write_query
+
+
+def _store_capture(session_id, sql, params, priority, now, *, replay=None):
+    """Store the artifact and the queue entry together on one SQLite connection."""
+    enqueue = {
+        1: "INSERT INTO ingest_queue (artifact_id, priority, created_at) VALUES (?, 1, ?)",
+        3: "INSERT INTO ingest_queue (artifact_id, priority, created_at) VALUES (?, ?, ?)",
+    }[priority]
+    queue_values = (now,) if priority == 1 else (priority, now)
+    if write_query is not _DEFAULT_WRITE_QUERY:
+        # A custom write adapter owns its own transaction boundaries.
+        aid = write_query(sql, params)
+        write_query(enqueue, (aid, *queue_values))
+        return aid
+    with transaction(immediate=True) as conn:
+        _company_require_write(session_id)
+        if replay is not None:
+            prior = conn.execute(
+                "SELECT id FROM session_artifacts WHERE session_id=? AND type='insight' "
+                "AND content=? AND metadata=? AND source_url IS ? LIMIT 1",
+                (session_id, *replay),
+            ).fetchone()
+            if prior:
+                return int(prior[0])
+        aid = conn.execute(sql, params).lastrowid
+        conn.execute(enqueue, (aid, *queue_values))
+        return aid
+
+
 @router.post("/{session_id}/artifact")
 async def session_artifact(session_id: str, artifact: SessionArtifact):
     """Capture a URL/doc/image/code shared in conversation.
@@ -1632,7 +1666,8 @@ async def session_artifact(session_id: str, artifact: SessionArtifact):
             normalized_meta,
             artifact.source_url,
         )
-        artifact_id = write_query(
+        artifact_id = await asyncio.to_thread(
+            write_query,
             """INSERT INTO session_artifacts
                (session_id, type, content, source_url, metadata, created_at)
                VALUES (?, ?, ?, ?, ?, ?)""",
@@ -1649,7 +1684,9 @@ async def session_artifact(session_id: str, artifact: SessionArtifact):
             }
         return {"artifact_id": artifact_id, "status": "stored"}
 
-    artifact_id = write_query(
+    artifact_id = await asyncio.to_thread(
+        _store_capture,
+        session_id,
         """INSERT INTO session_artifacts
            (session_id, type, content, source_url, metadata, created_at)
            VALUES (?, ?, ?, ?, ?, ?)""",
@@ -1661,12 +1698,7 @@ async def session_artifact(session_id: str, artifact: SessionArtifact):
             _session_queue_metadata(normalized_meta, session_id),
             now,
         ),
-    )
-
-    # Queue for async ingest
-    write_query(
-        "INSERT INTO ingest_queue (artifact_id, priority, created_at) VALUES (?, ?, ?)",
-        (artifact_id, 3, now),
+        3, now,
     )
 
     artifact_tags = _tags_with_expiry(
@@ -1693,6 +1725,20 @@ async def session_artifact(session_id: str, artifact: SessionArtifact):
     return out
 
 
+def _validate_lesson_capture(content: str, tags: List[str]) -> None:
+    """Reject partial structured lessons before acknowledging or enqueueing them."""
+    if not content.startswith("VERIFIED_LESSON polarity="):
+        return
+    lines = content.splitlines()
+    header = re.fullmatch(r"VERIFIED_LESSON polarity=(worked|failed-path) id=([0-9a-f]{16})", lines[0])
+    labels = (r"PROBLEM", r"RULE", r"EVIDENCE \([\w-]+\)", r"AGENT", r"SESSION")
+    if (not header or len(lines) != 6
+            or any(not re.fullmatch(label + r": \S.*", line)
+                   for label, line in zip(labels, lines[1:]))
+            or any(tag.startswith("rule:") and tag != "rule:" + header[2] for tag in tags)):
+        raise HTTPException(422, "Incomplete verified lesson. Send the full record using standard input.")
+
+
 @router.post("/{session_id}/insight")
 async def session_insight(session_id: str, req: InsightRequest):
     """Capture an explicit insight from the session with higher priority."""
@@ -1708,6 +1754,7 @@ async def session_insight(session_id: str, req: InsightRequest):
         from brain.api.lessons import reject_reserved_session_tags
 
         reject_reserved_session_tags(list(req.tags or []), current_request())
+    _validate_lesson_capture(req.content, req.tags)
     now = datetime.now(timezone.utc).isoformat()
 
     queue_meta: Dict[str, object] = {"tags": list(req.tags or [])}
@@ -1732,36 +1779,20 @@ async def session_insight(session_id: str, req: InsightRequest):
 
     meta_json = _session_queue_metadata(queue_meta, session_id)
     if req.source_url is not None:
-        artifact_id = write_query(
-            """INSERT INTO session_artifacts
-               (session_id, type, content, source_url, metadata, created_at)
-               VALUES (?, 'insight', ?, ?, ?, ?)""",
-            (
-                session_id,
-                req.content,
-                req.source_url,
-                meta_json,
-                now,
-            ),
-        )
+        sql = """INSERT INTO session_artifacts
+                 (session_id, type, content, source_url, metadata, created_at)
+                 VALUES (?, 'insight', ?, ?, ?, ?)"""
+        params = (session_id, req.content, req.source_url, meta_json, now)
     else:
-        # Preserve original 4-param tuple shape when source_url is omitted.
-        artifact_id = write_query(
-            """INSERT INTO session_artifacts
-               (session_id, type, content, metadata, created_at)
-               VALUES (?, 'insight', ?, ?, ?)""",
-            (
-                session_id,
-                req.content,
-                meta_json,
-                now,
-            ),
-        )
-
-    # Insights get higher ingest priority
-    write_query(
-        "INSERT INTO ingest_queue (artifact_id, priority, created_at) VALUES (?, 1, ?)",
-        (artifact_id, now),
+        sql = """INSERT INTO session_artifacts
+                 (session_id, type, content, metadata, created_at)
+                 VALUES (?, 'insight', ?, ?, ?)"""
+        params = (session_id, req.content, meta_json, now)
+    replay = None
+    if not company_vault_enabled() and req.content.startswith("VERIFIED_LESSON polarity="):
+        replay = (req.content, meta_json, req.source_url)
+    artifact_id = await asyncio.to_thread(
+        _store_capture, session_id, sql, params, 1, now, replay=replay
     )
 
     company_kind = (
@@ -1806,7 +1837,8 @@ async def session_end(session_id: str, req: SessionEnd):
             title=f"session-end:{session_id}",
         )
 
-    write_query(
+    await asyncio.to_thread(
+        write_query,
         """UPDATE sessions SET ended_at = ?, summary = ?, topics = ?
            WHERE id = ?""",
         (now, req.summary, json.dumps(req.topics), session_id),
@@ -2054,12 +2086,12 @@ async def extract_session_insights(session_id: str, req: ExtractInsightsRequest)
 @router.get("/{session_id}")
 async def get_session(session_id: str):
     """Get session details with artifacts."""
-    rows = read_query("SELECT * FROM sessions WHERE id = ?", (session_id,))
+    rows = await asyncio.to_thread(read_query, "SELECT * FROM sessions WHERE id = ?", (session_id,))
     if not rows:
         return {"error": "Session not found"}
 
     session = rows[0]
-    artifacts = read_query(
+    artifacts = await asyncio.to_thread(read_query,
         "SELECT * FROM session_artifacts WHERE session_id = ? ORDER BY created_at",
         (session_id,),
     )
@@ -2070,7 +2102,7 @@ async def get_session(session_id: str):
 @router.get("/")
 async def list_sessions(limit: int = 20):
     """List recent sessions."""
-    rows = read_query(
+    rows = await asyncio.to_thread(read_query,
         "SELECT * FROM sessions ORDER BY started_at DESC LIMIT ?",
         (limit,),
     )

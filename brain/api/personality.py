@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import asyncio
 import json
 import re
 from datetime import datetime, timezone
@@ -174,7 +175,8 @@ async def personality_summary() -> Dict[str, list]:
     scrubbed of scrape noise and capped at the 10 strongest, most-recent
     facets (see _clean_priorities).
     """
-    rows = read_query(
+    rows = await asyncio.to_thread(
+        read_query,
         """SELECT domain, key, value, confidence, last_reinforced FROM personality
            WHERE confidence > 0.3
            ORDER BY domain, confidence DESC"""

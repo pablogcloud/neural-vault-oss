@@ -33,6 +33,12 @@ from pathlib import Path
 sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from brain.utils.vector_eligibility import (
+    eligibility_where_clause,
+    run_with_eligibility_columns,
+    valid_embedding_sql,
+)
+from brain.workers.embed_worker import _insert_vec_if_absent
 from brain.utils.embeddings import build_embed_text, embed  # noqa: E402
 
 DB_PATH = Path(os.environ.get("DB_PATH", "/data/vault/brain.db"))
@@ -47,16 +53,47 @@ def _load_sqlite_vec(con: sqlite3.Connection) -> None:
 
 
 def _missing_note_ids(con: sqlite3.Connection, limit: int | None = None):
-    sql = """
-        SELECT n.id, n.title, n.body
-        FROM notes n
-        LEFT JOIN vec_chunks_v2 v ON v.note_id = n.id
-        WHERE v.note_id IS NULL
-        ORDER BY n.created_at DESC
-    """
-    if limit:
-        sql += f" LIMIT {limit}"
-    return con.execute(sql).fetchall()
+    def select(columns):
+        where = eligibility_where_clause("n", columns=columns)
+        valid_embedding = valid_embedding_sql("v.embedding")
+        sql = f"""SELECT n.id, n.title, n.body FROM notes n
+                  WHERE NOT EXISTS (
+                      SELECT 1 FROM vec_chunks_v2 v
+                      WHERE v.note_id=n.id AND ({valid_embedding})
+                    )
+                    AND {where}
+                  ORDER BY n.created_at DESC"""
+        return con.execute(sql + " LIMIT ?", (limit or -1,)).fetchall()
+
+    return run_with_eligibility_columns(select)
+
+
+def _coverage(con):
+    def counts(columns):
+        where = eligibility_where_clause("n", columns=columns)
+        valid_embedding = valid_embedding_sql("v.embedding")
+        return con.execute(f"""SELECT COUNT(DISTINCT n.id), COUNT(DISTINCT v.note_id)
+                               FROM notes n LEFT JOIN vec_chunks_v2 v
+                                 ON v.note_id=n.id AND ({valid_embedding})
+                               WHERE {where}""").fetchone()
+    return run_with_eligibility_columns(counts)
+
+
+def _flush(con, batch):
+    # A note can change during inference. Recheck the exact input in the
+    # same write transaction as the insert.
+    def insert(columns):
+        where = eligibility_where_clause("n", columns=columns)
+        sql = f"""SELECT 1 FROM notes n
+                  WHERE n.id=? AND n.title IS ? AND n.body IS ? AND {where}"""
+        written = 0
+        with con:
+            con.execute("BEGIN IMMEDIATE")
+            for encoded, note_id, title, body in batch:
+                if con.execute(sql, (note_id, title, body)).fetchone():
+                    written += int(_insert_vec_if_absent(con, note_id, json.loads(encoded)))
+        return written
+    return run_with_eligibility_columns(insert)
 
 
 def main() -> int:
@@ -67,9 +104,8 @@ def main() -> int:
     con = sqlite3.connect(str(DB_PATH))
     _load_sqlite_vec(con)
 
-    pre_total = con.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
-    pre_v2 = con.execute("SELECT COUNT(*) FROM vec_chunks_v2").fetchone()[0]
-    print(f"start: {pre_v2}/{pre_total} notes embedded ({pre_v2 / pre_total:.1%})")
+    pre_total, pre_v2 = _coverage(con)
+    print(f"start: {pre_v2}/{pre_total} eligible notes embedded")
 
     pending = _missing_note_ids(con, MAX_NOTES or None)
     print(f"pending: {len(pending)} notes to embed")
@@ -80,7 +116,7 @@ def main() -> int:
     t0 = time.time()
     inserted = 0
     failed = 0
-    batch: list[tuple[str, str]] = []
+    batch = []
 
     for i, (note_id, title, body) in enumerate(pending, start=1):
         try:
@@ -89,35 +125,26 @@ def main() -> int:
             failed += 1
             print(f"  ! embed failed for {note_id}: {e}")
             continue
-        batch.append((note_id, json.dumps(vec)))
+        batch.append((json.dumps(vec), note_id, title, body))
 
         if len(batch) >= BATCH_SIZE:
-            con.executemany(
-                "INSERT OR IGNORE INTO vec_chunks_v2 (note_id, embedding) VALUES (?, ?)",
-                batch,
-            )
-            con.commit()
-            inserted += len(batch)
+            committed = _flush(con, batch)
+            inserted += committed
             elapsed = time.time() - t0
             rate = inserted / elapsed if elapsed > 0 else 0
             eta = (len(pending) - i) / rate if rate > 0 else 0
             print(
-                f"  [{i}/{len(pending)}] +{len(batch)} committed "
+                f"  [{i}/{len(pending)}] +{committed} committed "
                 f"({rate:.1f} notes/s, ETA {eta / 60:.1f}m)"
             )
             batch.clear()
 
     if batch:
-        con.executemany(
-            "INSERT OR IGNORE INTO vec_chunks_v2 (note_id, embedding) VALUES (?, ?)",
-            batch,
-        )
-        con.commit()
-        inserted += len(batch)
+        inserted += _flush(con, batch)
 
-    post_v2 = con.execute("SELECT COUNT(*) FROM vec_chunks_v2").fetchone()[0]
+    post_total, post_v2 = _coverage(con)
     print(
-        f"\ndone: {post_v2}/{pre_total} embedded ({post_v2 / pre_total:.1%}); "
+        f"\ndone: {post_v2}/{post_total} eligible notes embedded; "
         f"+{inserted} new, {failed} failed in {(time.time() - t0):.0f}s"
     )
     return 0 if failed == 0 else 1

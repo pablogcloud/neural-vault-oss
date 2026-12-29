@@ -58,6 +58,7 @@ from typing import Iterable, List, Optional, Sequence, Tuple
 sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from brain.utils.vector_eligibility import eligibility_where_clause, run_with_eligibility_columns  # noqa: E402
 from brain.utils.embeddings import (  # noqa: E402
     EMBED_TEXT_MAX_CHARS,
     build_embed_text,
@@ -322,22 +323,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         con.close()
         return 3
 
-    sql = "SELECT id, title, body FROM notes ORDER BY id"
-    if limit is not None:
-        sql += f" LIMIT {int(limit)}"
-    notes = con.execute(sql).fetchall()
-    # Coverage is measured over the notes we are about to re-embed
-    # (full corpus when --limit is omitted).
-    all_bodies_for_coverage: List[Optional[str]]
-    if limit is None:
-        all_bodies_for_coverage = [
-            r[0]
-            for r in con.execute("SELECT body FROM notes").fetchall()
-        ]
-        expected_vec = con.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
-    else:
-        all_bodies_for_coverage = [r[2] for r in notes]
-        expected_vec = len(notes)
+    def select_eligible(columns):
+        where = eligibility_where_clause("n", columns=columns)
+        sql = f"SELECT n.id, n.title, n.body FROM notes n WHERE {where} ORDER BY n.id"
+        if limit is None:
+            return con.execute(sql).fetchall()
+        return con.execute(sql + " LIMIT ?", (limit,)).fetchall()
+
+    notes = run_with_eligibility_columns(select_eligible)
+    all_bodies_for_coverage = [row[2] for row in notes]
+    expected_vec = len(notes)
 
     before_pct, before_cov, total_chars = corpus_coverage(
         all_bodies_for_coverage, OLD_BODY_WINDOW
@@ -383,9 +378,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"\nREEMBED FAILED — leaving {reembed_path} for inspection")
         return 3
 
-    # Full-corpus runs: expected == notes count. --limit smoke: expected == N.
-    if limit is None:
-        expected_vec = con2.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
+    # Compare against the eligible input snapshot, never historical rows.
     failures = verify_reembed(con2, expected_vec_count=expected_vec)
     con2.close()
 

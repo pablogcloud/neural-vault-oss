@@ -369,10 +369,13 @@ class WorkingMemory(BaseModel):
 class VaultHealth(BaseModel):
     score: float  # 0-100
     total_notes: int
+    eligible_notes: int = 0  # non-cluster, non-retracted, non-rejected primary notes
     total_links: int
     cold_links: int = 0  # links_archive count (P6 hot/cold tier)
     embedding_count: int = 0  # vec_chunks_v2 row count (P11)
-    embedding_coverage: float = 0.0  # 0.0-1.0, vec_chunks_v2 / notes
+    eligible_embedding_count: int = 0  # distinct eligible notes in vec_chunks_v2
+    missing_embedding_count: int = 0  # eligible notes lacking a vec_chunks_v2 vector
+    embedding_coverage: float = 0.0  # 0.0-1.0, eligible_embedding_count / eligible_notes
     orphan_count: int = 0
     stale_count: int = 0
     contradiction_count: int = 0

@@ -29,7 +29,7 @@ SECRETS_PATH = os.path.expanduser(
     os.environ.get("NEURAL_VAULT_CONFIG", "~/.config/neural-vault/config.env")
 )
 BASE_URL = os.environ.get("NEURAL_VAULT_URL", "http://localhost:8100")
-TIMEOUT_SECONDS = 5
+TIMEOUT_SECONDS = 15
 MAX_RETRIES = 2
 RETRY_BACKOFF_SECONDS = 1.5
 
@@ -114,6 +114,18 @@ def load_config(*, require_token: bool = False) -> dict:
     }
 
 
+class VaultTimeout(VaultError):
+    """The server may have committed a write before the connection timed out."""
+
+
+def _timeout_seconds() -> int:
+    try:
+        value = int(os.environ.get("VAULT_TIMEOUT_SECONDS", TIMEOUT_SECONDS))
+    except ValueError:
+        return TIMEOUT_SECONDS
+    return value if 1 <= value <= 120 else TIMEOUT_SECONDS
+
+
 def _request(
     method: str,
     path: str,
@@ -127,6 +139,7 @@ def _request(
     would file the same insight/session twice. (/ingest/classified is safe: it
     dedupes on content_hash.)"""
     max_retries = MAX_RETRIES if idempotent else 0
+    timeout = _timeout_seconds()
     url = cfg["base_url"].rstrip("/") + path
     if params:
         url += "?" + urlencode(params)
@@ -143,7 +156,7 @@ def _request(
     last_err = None
     for attempt in range(max_retries + 1):
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
@@ -163,6 +176,9 @@ def _request(
                 time.sleep(RETRY_BACKOFF_SECONDS * (attempt + 1))
                 continue
             reason = getattr(e, "reason", e)
+            if isinstance(reason, (TimeoutError, socket.timeout)):
+                detail = "" if idempotent else " Write status unknown. Check the session before resending."
+                raise VaultTimeout(f"Timed out after {timeout}s per attempt.{detail}") from None
             if isinstance(reason, socket.gaierror):
                 raise VaultError(
                     f"DNS failure resolving {cfg['base_url']} after {max_retries + 1} attempts "
@@ -831,12 +847,28 @@ def cmd_session_capture_status(args, cfg):
 def cmd_session_end(args, cfg):
     session_id = _resolve_session_id(args)
     topics = [t.strip() for t in (args.topics.split(",") if args.topics else []) if t.strip()]
-    result = api_post(
-        cfg,
-        f"/sessions/{session_id}/end",
-        {"summary": args.summary, "topics": topics},
-        idempotent=False,
-    )
+    try:
+        result = api_post(
+            cfg,
+            f"/sessions/{session_id}/end",
+            {"summary": args.summary, "topics": topics},
+            idempotent=False,
+        )
+    except VaultTimeout as uncertain:
+        # Never repeat an ambiguous POST. A closed flag alone could be
+        # another client's close of this same session.
+        try:
+            saved = api_get(cfg, f"/sessions/{quote(session_id, safe='')}")
+            recorded = saved.get("topics")
+            if isinstance(recorded, str):
+                recorded = json.loads(recorded)
+        except (VaultError, ValueError, AttributeError):
+            raise uncertain from None
+        if (saved.get("id") != session_id or not saved.get("ended_at")
+                or "summary" not in saved or saved["summary"] != args.summary
+                or recorded != topics):
+            raise
+        result = {"session_id": session_id, "status": "closed"}
     print(f"session {result.get('session_id', session_id)}: {result.get('status')}")
 
     # Only clear the cache slot we actually closed -- an explicit --session or

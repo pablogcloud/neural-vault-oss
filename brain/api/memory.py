@@ -2,6 +2,7 @@
 """Paths & working memory -- context bookmarks accessible from any device."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -40,8 +41,7 @@ def _notes_query(sql: str, fallback_sql: str, params: tuple):
 
     On databases that already have retracted_at but not yet review_status,
     retry without ONLY the review_status predicate so retraction and access
-    checks stay enforced. Fall back to fallback_sql only when retracted_at
-    itself is missing.
+    checks stay enforced. Use the fallback only if both fields are absent.
     """
     try:
         return read_query(sql, params)
@@ -60,7 +60,20 @@ def _notes_query(sql: str, fallback_sql: str, params: tuple):
                         return read_query(fallback_sql, params)
                     raise
         if "retracted_at" in message:
-            return read_query(fallback_sql, params)
+            # Partially migrated databases can still have review_status.
+            # Keep the review and access filters when only retraction is absent.
+            without_retraction = re.sub(
+                r"\b(?:[a-z]+\.)?retracted_at IS NULL", "1=1", sql
+            ).replace(", retracted_at,", ",")
+            if without_retraction == sql:
+                raise
+            try:
+                return read_query(without_retraction, params)
+            except sqlite3.OperationalError as inner:
+                detail = str(inner).lower()
+                if "no such column" in detail and "review_status" in detail:
+                    return read_query(fallback_sql, params)
+                raise
         raise
 
 
@@ -507,6 +520,12 @@ async def build_working_memory(personality: Optional[Dict] = None) -> dict:
 
         personality = await personality_summary()
 
+    # Keep the graph aggregation and related SQLite reads on a worker.
+    # Each request retains its own identity and visibility filters.
+    return await asyncio.to_thread(_working_memory_snapshot, personality)
+
+
+def _working_memory_snapshot(personality) -> dict:
     # Active paths (recently recalled)
     paths = read_query(
         """SELECT name, note_ids, recall_count FROM paths

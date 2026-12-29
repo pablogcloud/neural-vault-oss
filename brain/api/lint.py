@@ -2,6 +2,7 @@
 """Self-healing lint system -- find and fix vault issues."""
 from __future__ import annotations
 
+import asyncio
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -12,6 +13,11 @@ from pydantic import BaseModel
 from brain.database import read_query
 from brain.models import VaultHealth
 from brain.utils.provenance import canonicalize_provenance
+from brain.utils.vector_eligibility import (
+    eligibility_where_clause,
+    run_with_eligibility_columns,
+    valid_embedding_sql,
+)
 
 
 class LintRequest(BaseModel):
@@ -225,7 +231,7 @@ async def vault_health():
     import time
     if _HEALTH_CACHE["value"] is not None and time.time() < float(_HEALTH_CACHE["expires_at"]):
         return _HEALTH_CACHE["value"]
-    result = _vault_health_uncached()
+    result = await asyncio.to_thread(_vault_health_uncached)
     _HEALTH_CACHE["value"] = result
     _HEALTH_CACHE["expires_at"] = time.time() + _HEALTH_TTL_SECONDS
     return result
@@ -252,18 +258,41 @@ def _vault_health_uncached() -> VaultHealth:
         "SELECT COUNT(*) as c FROM patterns WHERE type = 'contradiction' AND confidence > 0.5"
     )[0]["c"]
 
-    # Embedding coverage (P11). vec_chunks_v2 may be unavailable when
-    # sqlite-vec isn't loaded in this connection — surface 0 in that case.
+    # Embedding coverage (P11): measure distinct eligible primary notes
+    # (non-cluster, non-retracted, non-rejected) present in vec_chunks_v2 so
+    # ineligible notes and stale/tombstoned/duplicate vector rows do not skew
+    # coverage or hide missing vectors. Keep raw total_notes and embedding_count
+    # intact. If vec_chunks_v2 is unavailable, surface 0 coverage and mark
+    # vector search unavailable so health is never falsely green.
+    vec_table_available = True
+    vec_table_error: str | None = None
     try:
-        embedding_count = read_query("SELECT COUNT(*) as c FROM vec_chunks_v2")[0]["c"]
-    except Exception:
+        counts = _embedding_counts()
+        total_notes = int(counts["total_notes"])
+        eligible_notes = int(counts["eligible_notes"])
+        embedding_count = int(counts["embedding_count"])
+        eligible_embedding_count = int(counts["eligible_embedding_count"])
+    except Exception as exc:
+        vec_table_available = False
+        note_counts = _note_count_snapshot()
+        total_notes = int(note_counts["total_notes"])
+        eligible_notes = int(note_counts["eligible_notes"])
+        vec_table_error = type(exc).__name__
         embedding_count = 0
-    # Clamp at 1.0 — vec_chunks_v2 may temporarily exceed total_notes if a
-    # note was deleted but its vec row hasn't been swept (sqlite-vec 0.1.1
-    # DELETE-by-non-rowid quirk; cleanup is opportunistic via lint merge).
-    embedding_coverage = (
-        min(1.0, embedding_count / total_notes) if total_notes > 0 else 0.0
-    )
+        eligible_embedding_count = 0
+
+    if not vec_table_available:
+        eligible_embedding_count = 0
+        missing_embedding_count = eligible_notes
+        embedding_coverage = 0.0
+    elif eligible_notes == 0:
+        eligible_embedding_count = 0
+        missing_embedding_count = 0
+        embedding_coverage = 1.0
+    else:
+        eligible_embedding_count = min(eligible_notes, max(0, eligible_embedding_count))
+        missing_embedding_count = max(0, eligible_notes - eligible_embedding_count)
+        embedding_coverage = min(1.0, eligible_embedding_count / eligible_notes)
 
     # Tombstoned index rows (report-only): vectors / FTS rows whose note is gone.
     # Historically invisible; they stole fixed-k KNN slots and wasted scans.
@@ -278,8 +307,15 @@ def _vault_health_uncached() -> VaultHealth:
         vec_search_ok = bool(_vec.get("ok", True))
         vec_degraded_events = int(_vec.get("degraded_events", 0))
         vec_last_error = _vec.get("last_error")
-    except Exception:
-        vec_search_ok, vec_degraded_events, vec_last_error = True, 0, None
+    except Exception as exc:
+        vec_search_ok = False
+        vec_degraded_events = 0
+        vec_last_error = type(exc).__name__
+
+    if not vec_table_available:
+        vec_search_ok = False
+        if not vec_last_error:
+            vec_last_error = vec_table_error
 
     issues: list[str] = []
     if total_notes > 0 and orphans > total_notes * 0.2:
@@ -288,10 +324,19 @@ def _vault_health_uncached() -> VaultHealth:
         issues.append(f"{stale} stale notes (not updated in 60+ days)")
     if contradictions > 0:
         issues.append(f"{contradictions} potential contradictions detected")
-    if total_notes > 0 and embedding_coverage < 0.95:
+    if not vec_table_available:
+        if eligible_notes > 0:
+            issues.append(
+                f"embedding coverage 0% "
+                f"({missing_embedding_count} eligible notes missing vectors; "
+                f"vector index unavailable)"
+            )
+        else:
+            issues.append("vector index unavailable (vec_chunks_v2 unreadable)")
+    elif eligible_notes > 0 and embedding_coverage < 0.95:
         issues.append(
             f"embedding coverage {embedding_coverage:.0%} "
-            f"({total_notes - embedding_count} notes missing vectors)"
+            f"({missing_embedding_count} eligible notes missing vectors)"
         )
     if not vec_search_ok:
         issues.append(f"vector search DOWN (last error: {vec_last_error})")
@@ -347,15 +392,23 @@ def _vault_health_uncached() -> VaultHealth:
     score -= min(20, stale * 0.2)
     score -= contradictions * 5
     # Embedding gap deducts up to 10 (linear with the missing fraction).
-    score -= min(10, (1 - embedding_coverage) * 10)
+    # Unavailable vector storage or failed vector search also deducts 10 so
+    # broken vector indexing never scores 100.
+    vector_penalty = min(10.0, (1.0 - embedding_coverage) * 10.0)
+    if not vec_search_ok:
+        vector_penalty = max(vector_penalty, 10.0)
+    score -= vector_penalty
     score = max(0, score)
 
     return VaultHealth(
         score=round(score, 1),
         total_notes=total_notes,
+        eligible_notes=eligible_notes,
         total_links=total_links,
         cold_links=cold_links,
         embedding_count=embedding_count,
+        eligible_embedding_count=eligible_embedding_count,
+        missing_embedding_count=missing_embedding_count,
         embedding_coverage=round(embedding_coverage, 4),
         orphan_count=orphans,
         stale_count=stale,
@@ -528,6 +581,50 @@ def _provenance_integrity_checks_query(window: str, window_days: int) -> dict[st
         "noncanonical_provenance": noncanonical,
         "unattributed_notes": unattributed_notes,
     }
+
+
+def _note_count_snapshot() -> dict:
+    """Read total and eligible note counts in one SQL snapshot.
+
+    Used only when the vector table itself is unreadable, so the fallback
+    does not mix an older total count with a newer eligibility count.
+    """
+    def _query(cols: tuple[str, ...]):
+        where = eligibility_where_clause("n", columns=cols)
+        return read_query(
+            f"""SELECT
+              (SELECT COUNT(*) FROM notes) AS total_notes,
+              (SELECT COUNT(*) FROM notes n WHERE {where}) AS eligible_notes"""
+        )[0]
+
+    return run_with_eligibility_columns(_query)
+
+
+def _count_eligible_notes() -> int:
+    """Primary notes eligible for vector indexing (non-cluster, non-retracted, non-rejected)."""
+    def _query(cols: tuple[str, ...]):
+        where = eligibility_where_clause("n", columns=cols)
+        return read_query(f"SELECT COUNT(*) AS c FROM notes n WHERE {where}")
+
+    return _scalar_c(run_with_eligibility_columns(_query))
+
+
+def _embedding_counts() -> dict:
+    """Read all counts in one snapshot, including any concurrent inserts."""
+    def _query(cols: tuple[str, ...]):
+        where = eligibility_where_clause("n", columns=cols)
+        valid_embedding = valid_embedding_sql("v.embedding")
+        return read_query(
+            f"""SELECT
+              (SELECT COUNT(*) FROM notes) AS total_notes,
+              (SELECT COUNT(*) FROM notes n WHERE {where}) AS eligible_notes,
+              (SELECT COUNT(*) FROM vec_chunks_v2) AS embedding_count,
+              (SELECT COUNT(DISTINCT v.note_id) FROM vec_chunks_v2 v
+                  CROSS JOIN notes n ON n.id = v.note_id
+                  WHERE ({valid_embedding}) AND {where}) AS eligible_embedding_count"""
+        )[0]
+
+    return run_with_eligibility_columns(_query)
 
 
 def _count_orphans() -> int:

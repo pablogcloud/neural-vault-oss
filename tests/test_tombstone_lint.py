@@ -13,6 +13,10 @@ from brain.models import VaultHealth
 
 def _fake_read(sql, params=()):
     s = " ".join(sql.split()).lower()
+    if "as eligible_embedding_count" in s:
+        # The health snapshot returns four named counts in a single row.
+        return [{"total_notes": 100, "eligible_notes": 90,
+                 "embedding_count": 90, "eligible_embedding_count": 83}]
     if "except" in s and "from notes" in s and "from links" in s:
         return [{"c": 2}]  # orphans
     if "from vec_chunks_v2" in s and ("left join" in s or "not exists" in s):
@@ -86,6 +90,8 @@ def test_health_payload_includes_tombstone_counts(monkeypatch):
 
     result = _vault_health_uncached()
     assert isinstance(result, VaultHealth)
+    assert result.total_notes == 100 and result.eligible_notes == 90
+    assert result.eligible_embedding_count == 83 and result.missing_embedding_count == 7
     assert result.tombstoned_vector_count == 7
     assert result.tombstoned_chunk_count == 3
     assert any("tombstoned vectors" in i for i in result.issues)

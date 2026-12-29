@@ -502,6 +502,15 @@ async def process_artifact(job: Dict) -> bool:
         artifact_type = None
     content = job.get("content") or ""
     source_url = job.get("source_url")
+    lesson_claim = None
+    if (artifact_type == "insight" and content.startswith("VERIFIED_LESSON polarity=")
+            and not company_vault_enabled() and job.get("id") is not None
+            and job.get("artifact_id") is not None):
+        lesson_claim = (job["id"], job["artifact_id"])
+    # A tag alone cannot opt a normal insight out of the regular pipeline.
+    recorded = bool(lesson_claim and "agent:recorder" in (job.get("metadata") or "") and DB.read_query(
+        "SELECT 1 FROM learning_lessons WHERE artifact_id=?", (lesson_claim[1],)
+    ))
 
     if artifact_type == "url" and source_url:
         # Scrape URL content
@@ -514,7 +523,7 @@ async def process_artifact(job: Dict) -> bool:
         except Exception:
             pass  # Use existing content as fallback
 
-    if _junk_filter_enabled():
+    if not recorded and _junk_filter_enabled():
         try:
             junk_rule = match_junk_rule("", content)
         except Exception:  # noqa: BLE001 - hygiene must fail open
@@ -588,9 +597,17 @@ async def process_artifact(job: Dict) -> bool:
             "source_type": "session_insight",
             "source_url": source_url,
         }
-        cls = classify(content, metadata=cls_meta)
         explicit_kind = structured["kind"]
-        if explicit_kind:
+        # The recorder has already validated this structure. Never send this
+        # payload to an optional provider to guess its kind or salience.
+        cls = None if recorded else classify(content, metadata=cls_meta)
+        if recorded:
+            category = "lesson"
+            note_tags = sync_provenance_tags(["kind:lesson", *user_tags], author)
+            strength = _DEFAULT_STRENGTH
+            target_hub_id = None
+            enqueue = False
+        elif explicit_kind:
             category = explicit_kind
             secondary = [
                 t
@@ -646,12 +663,6 @@ async def process_artifact(job: Dict) -> bool:
             scope=structured["scope"],
             valid_until=structured["valid_until"],
         )
-        # Each structured personal lesson has one note mutation. Bind both
-        # IDs to it after classification, before any database effect.
-        lesson_claim = None
-        if (content.startswith("VERIFIED_LESSON polarity=") and not company_vault_enabled()
-                and job.get("id") is not None and job.get("artifact_id") is not None):
-            lesson_claim = (job["id"], job["artifact_id"])
         _create_note(
             title=structured["title"][:200] if structured["title"] else content[:80],
             body=content,
@@ -669,6 +680,7 @@ async def process_artifact(job: Dict) -> bool:
             structured_links=structured,
             writer_ctx=job_meta.get("_company_writer"),
             lesson_claim=lesson_claim,
+            recorded=recorded,
         )
         return lesson_claim is not None
 
@@ -778,6 +790,7 @@ def _create_note(
     structured_links: Optional[Dict] = None,
     writer_ctx: Optional[Dict] = None,
     lesson_claim: Optional[tuple[int, int]] = None,
+    recorded: bool = False,
 ) -> Optional[str]:
     """Create a note with embedding, FTS entry, and optional hub link.
 
@@ -792,6 +805,13 @@ def _create_note(
     now = datetime.now(timezone.utc).isoformat()
     base_id = _slugify(title)
     note_id = base_id
+
+    # Similar wording is not proof that two rules share the same evidence.
+    # Bind recorder lessons to their exact note in the claim transaction.
+    def bind_recorded_note(conn, target):
+        if recorded:
+            conn.execute("UPDATE learning_lessons SET note_id=? WHERE artifact_id=?",
+                         (target, lesson_claim[1]))
 
     # If no explicit strength was passed, use the schema default. Sessions
     # that go through `process_artifact` always pass one (Sonnet or
@@ -823,6 +843,7 @@ def _create_note(
             ):
                 if lesson_claim and not _complete_claim(conn, *lesson_claim):
                     return None
+                bind_recorded_note(conn, duplicate_id)
                 _apply_explicit_structured_updates_in_tx(
                     conn, duplicate_id, structured_links,
                     source_url=source_url, now=now, writer_ctx=writer_ctx,
@@ -864,6 +885,7 @@ def _create_note(
             ).fetchone()
             if existing:
                 if existing["body"] == body:
+                    bind_recorded_note(conn, note_id)
                     _apply_explicit_structured_updates_in_tx(
                         conn, note_id, structured_links,
                         source_url=source_url, now=now, writer_ctx=writer_ctx,
@@ -888,6 +910,7 @@ def _create_note(
                     "SELECT title, body FROM notes WHERE id = ?", (note_id,)
                 ).fetchone()
                 if duplicate is not None:
+                    bind_recorded_note(conn, note_id)
                     _apply_explicit_structured_updates_in_tx(
                         conn, note_id, structured_links,
                         source_url=source_url, now=now, writer_ctx=writer_ctx,
@@ -918,7 +941,7 @@ def _create_note(
                 imported=imported,
                 body=body,
             )
-        if _near_dedup_enabled():
+        if not recorded and _near_dedup_enabled():
             try:
                 _company_mode = company_vault_enabled()
                 _rights_key = (
@@ -998,6 +1021,7 @@ def _create_note(
                 now, now, provenance, source_url, valid_until,
             ),
         )
+        bind_recorded_note(conn, note_id)
         from brain.utils.review_visibility import initial_review_status
 
         rev_status = initial_review_status(

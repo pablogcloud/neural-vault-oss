@@ -21,6 +21,8 @@ Use a disk that supports SQLite locking. Keep one writer service per data direct
 | `--tls` | `-Tls` | HTTPS for remote agents. |
 | `--viewer` | `-Viewer` | HTTPS, browser login and review panel. |
 | `--review-mode` | `-ReviewMode` | Queue proposed notes. A repeat run keeps an existing review setting. |
+| `--hourly-learning` | `-HourlyLearning` | Audit closed personal sessions and feedback on the Vault host every hour. |
+| `--no-hourly-learning` | `-NoHourlyLearning` | Turn off scheduled audits and keep previous decisions. |
 | `--no-start` | `-NoStart` | Prepare files without starting Docker. `--skip-docker-check` and `-SkipDockerCheck` also select offline setup. |
 | `--skip-agents` | `-SkipAgents` | Defer workstation subscription setup. |
 | `--non-interactive` | `-NonInteractive` | No questions or client enrollment. Existing CLI configuration stays intact. |
@@ -108,6 +110,7 @@ Set these variables in `selfhost/.env`. Exported shell variables take precedence
 | `VAULT_AUTH_USERNAME`, `VAULT_AUTH_PASSWORD_HASH` and `VAULT_AUTH_SESSION_SECRET` | Viewer login. Use the helper above. |
 | `VAULT_AUTH_TOTP_SECRET` and `VAULT_AUTH_SESSION_TTL_SECONDS` | Optional second factor and session lifetime in seconds. The normal lifetime is seven days. |
 | `TIER_WORKER_DRY_RUN` | `1` counts potential demotions. `0` applies them. |
+| `VAULT_LEARNING_ENABLED` | Defaults to `0`. Set `1` for [hourly learning](learning.md) in personal mode. The same worker handles spare PCs and servers. Check `python3 bin/vault learning status` after startup. |
 | `SEARCH_MIN_VEC_SIM` and `SEARCH_MIN_BM25_SCORE` | Retrieval thresholds. Leave unset to use application defaults. |
 | `INGEST_LOOP_ENABLED` | New installer files use `1`. The bundled worker processes queued memories. Existing files with `0` or a missing setting need a separate consumer. Use one worker per database. |
 | `INGEST_CLASSIFY_BACKEND` | `rules` for the self-host stack. Other options include `openai-compat`, `anthropic`, `command` and CLI backends. A client on the host is not automatically present in the image. |

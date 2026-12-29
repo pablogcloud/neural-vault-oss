@@ -16,6 +16,10 @@ selfhost/data/
 *.db-shm
 *.sqlite
 *.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+**/.local/share/neural-vault/
 eval/benchmarks/cache/
 vendor/onnx-model/
 **/routing.json

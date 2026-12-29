@@ -20,6 +20,7 @@ async def start_workers() -> List[asyncio.Task]:
     from brain.workers.embed_worker import embed_loop
     from brain.workers.lint_worker import lint_loop
     from brain.workers.link_worker import link_loop
+    from brain.workers import learning_worker
     from brain.workers.pattern_worker import pattern_loop
     from brain.workers.personality_worker import personality_loop
     from brain.workers.tier_worker import tier_worker_loop
@@ -40,6 +41,9 @@ async def start_workers() -> List[asyncio.Task]:
         # CLUSTER_WORKER_ENABLED, returns immediately when disabled).
         asyncio.create_task(cluster_loop(), name="clusters"),
     ]
+
+    if learning_worker.enabled():
+        tasks.append(asyncio.create_task(learning_worker.learning_loop(), name="learning"))
 
     # Use one consumer per database. Preserve the opt-in flag for existing deployments.
     ingest_flag_raw = os.getenv("INGEST_LOOP_ENABLED")

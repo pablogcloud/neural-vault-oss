@@ -40,6 +40,7 @@ services:
       TIER_WORKER_DRY_RUN: ${TIER_WORKER_DRY_RUN:-1}
       # The example enables a local rules worker. Keep existing sidecar installs opt-in.
       INGEST_LOOP_ENABLED: ${INGEST_LOOP_ENABLED:-0}
+      VAULT_LEARNING_ENABLED: ${VAULT_LEARNING_ENABLED:-0}
       # Search no-match floors. An empty entry passes the value through only
       # when you set it; otherwise the brain uses its built-in default.
       SEARCH_MIN_VEC_SIM:

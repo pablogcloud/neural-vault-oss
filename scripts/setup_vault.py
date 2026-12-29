@@ -59,6 +59,8 @@ def main():
     group.add_argument("--tls", action="store_true", help="HTTPS for remote agents without a viewer")
     group.add_argument("--core", action="store_true", help="Loopback API and MCP only")
     parser.add_argument("--review-mode", action="store_true", help="Hold new memories for review")
+    parser.add_argument("--hourly-learning", action=argparse.BooleanOptionalAction,
+                        help="Audit closed sessions and feedback locally once an hour")
     parser.add_argument("--non-interactive", action="store_true", help="No prompts or account discovery")
     parser.add_argument("--skip-agents", action="store_true", help="Link subscriptions later on an agent workstation")
     parser.add_argument("--no-start", action="store_true", help="Prepare files without Docker")
@@ -79,6 +81,14 @@ def main():
     if args.review_mode or (interactive and values.get("VAULT_APPROVAL_MODE") != "review"
                             and yes("Hold new memories for review?")):
         changes["VAULT_APPROVAL_MODE"] = "review"
+    hourly = values.get("VAULT_LEARNING_ENABLED", "0").lower() in {"1", "yes", "true", "on"}
+    if args.hourly_learning is not None:
+        hourly = args.hourly_learning
+    elif interactive and not hourly:
+        hourly = yes("Review closed sessions and feedback locally every hour? Rules need your approval.")
+    if args.hourly_learning is not None or hourly:
+        changes["VAULT_LEARNING_ENABLED"] = "1" if hourly else "0"
+    print("Hourly learning setting:", "enabled" if hourly else "disabled")
     if viewer:
         username = values.get("VAULT_AUTH_USERNAME") or "owner"
         if not values.get("VAULT_AUTH_PASSWORD_HASH"):
@@ -130,6 +140,7 @@ def main():
     print(f"Local MCP client URL: {mcp}")
     print(f"Example: node selfhost/router-bridge/generate-mcp-config.mjs --client codex --url {mcp} --no-token")
     command = "python" if sys.platform == "win32" else "python3"
+    print(f"Check learning with {command} bin/vault learning status. See {command} bin/vault learning --help.")
     if interactive and not args.skip_agents:
         try:
             if subprocess.run([*CLI, "config", "setup"]).returncode == 0:

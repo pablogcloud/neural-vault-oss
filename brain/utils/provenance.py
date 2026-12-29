@@ -28,7 +28,7 @@ _CLAUDE_CODE_RE = re.compile(r"^claude(-code)?(-[a-z0-9._-]+)?$")
 # own sentinels (undeclared MCP client / anonymous write) — canonical by
 # definition, so they must not trip the unknown-value warning on every write;
 # /lint/run reports 'unknown' separately via unattributed_notes.
-_VERBATIM = {"hermes", "telegram", "cowork", "healthcheck", "claude-mcp", "unknown"}
+_VERBATIM = {"hermes", "telegram", "cowork", "healthcheck", "recorder", "claude-mcp", "unknown"}
 
 
 def canonicalize_provenance(value: Optional[str], warn: bool = True) -> Optional[str]:
@@ -42,7 +42,7 @@ def canonicalize_provenance(value: Optional[str], warn: bool = True) -> Optional
       grok[-anything]       -> grok
       gemini[-anything]     -> gemini
       cron-*                -> unchanged (job identity is the point)
-      hermes|telegram|cowork|healthcheck|claude-mcp|unknown -> unchanged
+      hermes|telegram|cowork|healthcheck|recorder|claude-mcp|unknown -> unchanged
       empty/whitespace-only -> None (blank is not an identity)
       anything else         -> unchanged, logged at warning level
 

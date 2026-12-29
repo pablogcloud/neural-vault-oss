@@ -6,6 +6,8 @@ param(
     [switch]$Tls,
     [switch]$Core,
     [switch]$ReviewMode,
+    [switch]$HourlyLearning,
+    [switch]$NoHourlyLearning,
     [switch]$NoStart,
     [switch]$SkipDockerCheck,
     [switch]$SkipAgents
@@ -30,6 +32,8 @@ if ($Viewer) { $options += "--viewer" }
 if ($Tls) { $options += "--tls" }
 if ($Core) { $options += "--core" }
 if ($ReviewMode) { $options += "--review-mode" }
+if ($HourlyLearning) { $options += "--hourly-learning" }
+if ($NoHourlyLearning) { $options += "--no-hourly-learning" }
 if ($NoStart) { $options += "--no-start" }
 if ($SkipDockerCheck) { $options += "--skip-docker-check" }
 if ($SkipAgents) { $options += "--skip-agents" }

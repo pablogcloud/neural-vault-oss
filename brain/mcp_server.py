@@ -1112,6 +1112,43 @@ async def record_pattern(
 
 
 @mcp.tool()
+async def record_verified_lesson(
+    problem: str, rule: str, evidence: str, evidence_kind: str, polarity: str,
+) -> str:
+    """Record a deliberate, non-sensitive personal lesson and verify its receipt.
+
+    Use worked or failed-path. Cite a test, error, path, short commit, HTTPS URL
+    or user-confirm evidence. Never include transcripts or credentials.
+    """
+    if _company_on():
+        return json.dumps({"error": "Personal learning is disabled in organization mode."})
+    from brain.learning_contract import InvalidLesson, matches, normalize, rule_id
+
+    try:
+        item = normalize(dict(problem=problem, rule=rule, evidence=evidence,
+                              evidence_kind=evidence_kind, polarity=polarity))
+        key = rule_id(item)
+        ack = await _api("POST", "/learning/lessons", json=item)
+        if matches(ack, item):
+            check = await _api("GET", "/learning/lessons/" + key)
+            if matches(check, item, ack):
+                return json.dumps(check)
+    except InvalidLesson as exc:
+        return json.dumps({"error": str(exc)})
+    except Exception:
+        pass
+    return json.dumps({"error": "Lesson unconfirmed. Retry the same input to verify it."})
+
+
+@mcp.tool()
+async def learning_digest(limit: int = 10) -> str:
+    """Get approved, undisputed personal rules ranked by distinct helpful sessions."""
+    if _company_on():
+        return json.dumps({"error": "Personal learning is disabled in organization mode."})
+    return json.dumps(await _api("GET", "/learning/digest", params={"limit": limit}))
+
+
+@mcp.tool()
 async def record_lesson(
     lesson: Optional[str] = None,
     applies_to: str = "general",

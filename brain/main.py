@@ -19,6 +19,7 @@ from brain.api import (
     freshness,
     outcomes,
     ledger,
+    learning,
     playbooks,
     stuck,
     personality,
@@ -138,6 +139,7 @@ app.include_router(brief.router)
 app.include_router(freshness.router)
 app.include_router(outcomes.router)
 app.include_router(ledger.router)
+app.include_router(learning.router)
 app.include_router(playbooks.router)
 app.include_router(stuck.router)
 app.include_router(personality.router)

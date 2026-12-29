@@ -80,6 +80,11 @@ class VaultError(Exception):
         self.status_code = status_code
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def load_config(*, require_token: bool = False) -> dict:
     env: dict[str, str] = {}
     if os.path.exists(SECRETS_PATH):
@@ -152,11 +157,13 @@ def _request(
         headers["Content-Type"] = "application/json"
 
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    open_url = (urllib.request.build_opener(_NoRedirect()).open
+                if path.startswith("/learning/") else urllib.request.urlopen)
 
     last_err = None
     for attempt in range(max_retries + 1):
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with open_url(req, timeout=timeout) as resp:
                 raw = resp.read()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
@@ -271,6 +278,7 @@ def cmd_add_raw(args, cfg):
 def cmd_search(args, cfg):
     sid = _resolve_session_id_optional(args)
     caller = _provenance(args)
+    event = None
     payload = {
         "query": args.query,
         "limit": args.limit,
@@ -282,6 +290,7 @@ def cmd_search(args, cfg):
     try:
         v2 = api_post(cfg, "/search/v2", payload)
         results = v2.get("results", []) if isinstance(v2, dict) else v2
+        event = v2.get("recall_event_id") if isinstance(v2, dict) else None
         no_match_reason = v2.get("no_match_reason") if isinstance(v2, dict) else None
     except VaultError as exc:
         if exc.status_code not in (404, 405):
@@ -289,7 +298,10 @@ def cmd_search(args, cfg):
         results = api_post(cfg, "/search/", {"query": args.query, "limit": args.limit})
         no_match_reason = None
     if getattr(args, "json", False):
-        print(json.dumps({"results": results, "no_match_reason": no_match_reason}))
+        output = {"results": results, "no_match_reason": no_match_reason}
+        if event is not None:
+            output["recall_event_id"] = event
+        print(json.dumps(output))
         return
     if not results:
         suffix = f" ({no_match_reason})" if no_match_reason else ""
@@ -478,7 +490,7 @@ def _slugify(raw: str) -> str:
 
 def _is_address_like(raw: str) -> bool:
     """True for IP literals, which must never become a machine tag --
-    $VAULT_MACHINE included, or "192.168.1.93" slugs to "192-168-1-93"."""
+    $VAULT_MACHINE included, or "192.0.2.17" slugs to "192-0-2-17"."""
     candidate = raw.strip()
     if candidate.startswith("["):  # bracketed IPv6, optionally "[fe80::1]:443"
         candidate = candidate[1:].split("]")[0]
@@ -1091,6 +1103,40 @@ def cmd_doctor(args, cfg):
 # ---------------------------------------------------------------------------
 
 
+def cmd_learning(args, cfg):
+    from vault_agents.learning import execute
+
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    sys.path.insert(0, root)
+    from brain.learning_contract import InvalidLesson
+
+    def get(path, params=None):
+        try:
+            return api_get(cfg, path, params)
+        except VaultError as exc:
+            error = RuntimeError("Vault read failed.")
+            error.status_code = exc.status_code
+            raise error from None
+
+    def post(path, data):
+        try:
+            return api_post(cfg, path, data, idempotent=False)
+        except VaultError:
+            raise RuntimeError("Vault write failed.") from None
+
+    try:
+        result = execute(args, cfg, get, post)
+    except InvalidLesson as exc:
+        raise VaultError(str(exc)) from None
+    except Exception:
+        # The raw transport error may contain server data or a local path.
+        raise VaultError("Learning request failed. Check the connection, input and review status.") from None
+    print(json.dumps(result, indent=2))
+    if (result.get("pending") or result.get("state") in ("busy", "superseded")
+            or (args.learning_command == "run" and result["device"]["pending"])):
+        raise SystemExit(1)
+
+
 def _has_router():
     directory = os.path.dirname(os.path.realpath(__file__))
     if not os.path.isdir(os.path.join(directory, "vault_agents")):
@@ -1291,6 +1337,10 @@ def main():
     if _has_router():
         from vault_agents.cli import register
         register(cfg_sub)
+        if os.path.isfile(os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                       "..", "brain", "learning_contract.py")):
+            from vault_agents.learning import register as register_learning
+            register_learning(sub, cmd_learning)
     cfg_state = cfg_sub.add_parser("state", help="Show synced agent-config manifest and skills catalog")
     cfg_state.set_defaults(func=cmd_config_state)
     cfg_behavior = cfg_sub.add_parser("behavior", help="Hard rules, policies, and recommended skills for a task")

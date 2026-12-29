@@ -545,3 +545,32 @@ CREATE TABLE IF NOT EXISTS pending_lesson_rules (
     origin TEXT NOT NULL DEFAULT 'lesson_rule_user',
     created_at TEXT NOT NULL
 );
+
+-- Evidence lives in the original artifact. Audits keep classifications, not transcripts.
+CREATE TABLE IF NOT EXISTS learning_lessons (
+    rule_id TEXT PRIMARY KEY,
+    artifact_id INTEGER NOT NULL UNIQUE REFERENCES session_artifacts(id),
+    note_id TEXT UNIQUE REFERENCES notes(id) ON DELETE SET NULL
+);
+CREATE TABLE IF NOT EXISTS learning_audits (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    fingerprint TEXT,
+    finding TEXT NOT NULL,
+    feedback TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    rule_id TEXT REFERENCES learning_lessons(rule_id)
+);
+CREATE INDEX IF NOT EXISTS idx_learning_decisions ON learning_audits(decision, session_id);
+CREATE TABLE IF NOT EXISTS learning_votes (
+    session_id TEXT NOT NULL REFERENCES learning_audits(session_id) ON DELETE CASCADE,
+    rule_id TEXT NOT NULL REFERENCES learning_lessons(rule_id),
+    helped INTEGER NOT NULL CHECK(helped IN (0,1)),
+    PRIMARY KEY (session_id, rule_id)
+);
+CREATE TABLE IF NOT EXISTS learning_clock (
+    singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+    owner TEXT,
+    lease_until INTEGER,
+    hourly_at INTEGER,
+    completed_at INTEGER
+);

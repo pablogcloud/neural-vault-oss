@@ -4,7 +4,7 @@
 
 The optional [model router](#link-subscriptions-and-choose-models) weighs quality, cost, quota resets and discounts across your plans, APIs and local models. The Vault works without a subscription.
 
-[Spare PC](#run-on-a-spare-pc) · [VPS](#run-on-a-vps) · [Agents](#connect-your-agents) · [Subscriptions](#link-subscriptions-and-choose-models) · [Backup](#back-up-and-update) · [Troubleshooting](#troubleshooting) · [Architecture](#how-neural-vault-works) · [Support](#support)
+[Spare PC](#run-on-a-spare-pc) · [VPS](#run-on-a-vps) · [Agents](#connect-your-agents) · [Learning](#record-lessons-and-review-sessions) · [Subscriptions](#link-subscriptions-and-choose-models) · [Backup](#back-up-and-update) · [Troubleshooting](#troubleshooting) · [Architecture](#how-neural-vault-works) · [Support](#support)
 
 ![The viewer shows a saved Caddy fix, the problem it solved and the agents that recalled it.](docs/assets/note-provenance.png)
 
@@ -128,6 +128,27 @@ python3 bin/vault session end --summary "Checked memory capture"
 ```
 
 Allow the worker a few seconds to consume the queue. If review is on, approve the proposed note. Then run `python3 bin/vault search "teal atlas markers"`. You should see the title. New installations run the built-in worker with `INGEST_CLASSIFY_BACKEND=rules`. This requires no model provider. For an upgrade, check `INGEST_LOOP_ENABLED` in `selfhost/.env`. If you use no separate consumer, set it to `1`, select `rules` and recreate the service with the same profile.
+
+## Record lessons and review sessions
+
+In a personal Vault, an agent can save a rule with the problem it solves and the evidence behind it. The recorder saves the complete lesson on the device first. It confirms delivery against the stored Vault record. After an interruption, run `python3 bin/vault learning retry` on the same device.
+
+**Hourly learning is optional.** Accept the prompt in setup, add `--hourly-learning` to the setup command on Linux or macOS, or use `-HourlyLearning` in PowerShell. The Vault worker runs the audit on the host. It needs no external scheduler, model account or access to another repository.
+
+| Step | What happens |
+| --- | --- |
+| Record | Use `record_verified_lesson` in MCP or `vault learning record` with JSON on standard input. Use `--local-only` in the CLI to keep a rule on one device. |
+| Review | The worker checks closed sessions and pairs ratings with actual search results. Missing feedback stays unrated. An operator can approve a supported rule or dismiss a case. |
+| Recall | Use `learning_digest` in MCP or `vault learning digest` in the CLI. Helpful sessions raise a rule in the digest. A negative rating removes it from the digest for review. |
+
+```sh
+python3 bin/vault learning status
+python3 bin/vault learning run
+python3 bin/vault learning reviews
+python3 bin/vault learning digest
+```
+
+The manual run retries pending uploads from this device and audits the server once. It leaves the schedule unchanged. See [the recording example, privacy controls and review workflow](docs/learning.md) before adding real session data.
 
 ## Link subscriptions and choose models
 

@@ -1801,7 +1801,9 @@ async def session_artifact(session_id: str, artifact: SessionArtifact):
 
 def _validate_lesson_capture(content: str, tags: List[str]) -> None:
     """Reject partial structured lessons before acknowledging or enqueueing them."""
-    if not content.startswith("VERIFIED_LESSON polarity="):
+    # A truncated header can end immediately after the reserved marker.
+    # Tags alone also appear on ordinary notes and do not opt them in.
+    if not re.match(r"[\s\ufeff]*VERIFIED_LESSON\b", content):
         return
     lines = content.splitlines()
     header = re.fullmatch(r"VERIFIED_LESSON polarity=(worked|failed-path) id=([0-9a-f]{16})", lines[0])

@@ -61,7 +61,26 @@ def test_truncated_verified_lesson_is_rejected_before_enqueue(monkeypatch):
     assert writes == []
 
 
+@pytest.mark.parametrize("content", [
+    "VERIFIED_LESSON", "VERIFIED_LESSON ", "VERIFIED_LESSON polarity",
+    "VERIFIED_LESSON polarity=", "VERIFIED_LESSON polarity=worked",
+    "VERIFIED_LESSON\nPROBLEM: truncated", "  VERIFIED_LESSON",
+])
+def test_reserved_lesson_marker_cannot_bypass_validation(monkeypatch, content):
+    writes = []
+    monkeypatch.setattr(sessions, "write_query", lambda *args: writes.append(args) or 1)
+    monkeypatch.setattr(sessions, "_company_require_write", lambda *_: None)
+    monkeypatch.setattr(sessions, "read_query", lambda *_: [])
+    req = sessions.InsightRequest(content=content, tags=["verified-lesson", "rule:abcdef0123456789"])
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(sessions.session_insight("scope", req))
+    assert exc.value.status_code == 422
+    assert writes == []
+
+
 def test_non_lesson_and_complete_captures_are_allowed():
+    sessions._validate_lesson_capture("Notes about VERIFIED_LESSON examples.", ["verified-lesson"])
+    sessions._validate_lesson_capture("VERIFIED_LESSONS overview", ["verified-lesson"])
     sessions._validate_lesson_capture("Here is a build note.", [])
     sessions._validate_lesson_capture("Normal content from an earlier client.", ["verified-lesson"])
     lines = [

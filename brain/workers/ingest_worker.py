@@ -430,6 +430,26 @@ def _claim_next_ingest_job() -> Optional[Dict]:
         return dict(row) if changed == 1 else None
 
 
+def _complete_claim(conn, job_id: int, artifact_id: int) -> bool:
+    """Complete the active attempt and return whether it owns the first write."""
+    changed = conn.execute(
+        """UPDATE ingest_queue SET status = 'completed', processed_at = ?
+           WHERE id = ? AND artifact_id = ? AND status = 'processing'""",
+        (datetime.now(timezone.utc).isoformat(), job_id, artifact_id),
+    ).rowcount
+    if not changed:
+        return False
+    changed = conn.execute(
+        "UPDATE session_artifacts SET ingested = 1 WHERE id = ? AND ingested = 0",
+        (artifact_id,),
+    ).rowcount
+    if not changed and not conn.execute(
+        "SELECT 1 FROM session_artifacts WHERE id = ? AND ingested = 1", (artifact_id,)
+    ).fetchone():
+        raise RuntimeError("Missing ingest artifact")
+    return bool(changed)
+
+
 async def ingest_loop() -> None:
     """Poll ingest queue and process items."""
     from brain.workers._boot import wait_for_health_bind
@@ -441,18 +461,10 @@ async def ingest_loop() -> None:
                 if job is None:
                     break
                 try:
-                    await process_artifact(job)
-                    # Replays must never see a completed job and a still-unset
-                    # artifact flag between these two writes.
+                    if await process_artifact(job):
+                        continue  # The lesson and its receipt committed together.
                     with DB.transaction(immediate=True) as conn:
-                        conn.execute(
-                            "UPDATE ingest_queue SET status = 'completed', processed_at = ? WHERE id = ?",
-                            (datetime.now(timezone.utc).isoformat(), job["id"]),
-                        )
-                        conn.execute(
-                            "UPDATE session_artifacts SET ingested = 1 WHERE id = ?",
-                            (job["artifact_id"],),
-                        )
+                        _complete_claim(conn, job["id"], job["artifact_id"])
                 except DatabaseSwappedError as e:
                     # Transient INFRASTRUCTURE condition, not a bad artifact:
                     # brain.db was replaced mid-job, so the write was rolled
@@ -475,7 +487,7 @@ async def ingest_loop() -> None:
                     logger.error(f"Ingest failed for job {job['id']}: {e}")
                     write_query(
                         "UPDATE ingest_queue SET status = 'failed', error = ?, "
-                        "failed_at = ? WHERE id = ?",
+                        "failed_at = ? WHERE id = ? AND status = 'processing'",
                         (str(e), datetime.now(timezone.utc).isoformat(), job["id"]),
                     )
         except Exception as e:
@@ -483,8 +495,8 @@ async def ingest_loop() -> None:
         await asyncio.sleep(INGEST_POLL_INTERVAL)
 
 
-async def process_artifact(job: Dict) -> None:
-    """Process a single artifact into vault notes."""
+async def process_artifact(job: Dict) -> bool:
+    """Return True when the note transaction also handled queue completion."""
     artifact_type = job.get("type")
     if not isinstance(artifact_type, str):
         artifact_type = None
@@ -517,7 +529,7 @@ async def process_artifact(job: Dict) -> None:
                 junk_rule,
                 artifact_type,
             )
-            return
+            return False
 
     # Writing-agent identity: embedded in artifact metadata by the capture
     # endpoints (sessions API derives it from sessions.source; /ingest/queue
@@ -634,6 +646,12 @@ async def process_artifact(job: Dict) -> None:
             scope=structured["scope"],
             valid_until=structured["valid_until"],
         )
+        # Each structured personal lesson has one note mutation. Bind both
+        # IDs to it after classification, before any database effect.
+        lesson_claim = None
+        if (content.startswith("VERIFIED_LESSON polarity=") and not company_vault_enabled()
+                and job.get("id") is not None and job.get("artifact_id") is not None):
+            lesson_claim = (job["id"], job["artifact_id"])
         _create_note(
             title=structured["title"][:200] if structured["title"] else content[:80],
             body=content,
@@ -650,8 +668,9 @@ async def process_artifact(job: Dict) -> None:
             valid_until=structured["valid_until"],
             structured_links=structured,
             writer_ctx=job_meta.get("_company_writer"),
+            lesson_claim=lesson_claim,
         )
-        return
+        return lesson_claim is not None
 
     # For larger content: decompose into multiple notes
     # Simple chunking: split by headers or paragraphs
@@ -739,6 +758,7 @@ async def process_artifact(job: Dict) -> None:
             structured_links=structured,
             writer_ctx=job_meta.get("_company_writer"),
         )
+    return False
 
 
 def _create_note(
@@ -757,6 +777,7 @@ def _create_note(
     valid_until: Optional[str] = None,
     structured_links: Optional[Dict] = None,
     writer_ctx: Optional[Dict] = None,
+    lesson_claim: Optional[tuple[int, int]] = None,
 ) -> Optional[str]:
     """Create a note with embedding, FTS entry, and optional hub link.
 
@@ -800,6 +821,8 @@ def _create_note(
             if duplicate is not None and (
                 duplicate_id != base_id or duplicate["body"] == body
             ):
+                if lesson_claim and not _complete_claim(conn, *lesson_claim):
+                    return None
                 _apply_explicit_structured_updates_in_tx(
                     conn, duplicate_id, structured_links,
                     source_url=source_url, now=now, writer_ctx=writer_ctx,
@@ -832,6 +855,10 @@ def _create_note(
     with ExitStack() as stack:
         try:
             conn = stack.enter_context(DB.transaction(immediate=True))
+            # Reserve the mutation before any duplicate branch. A later note
+            # or index failure rolls the receipt back with the mutation.
+            if lesson_claim and not _complete_claim(conn, *lesson_claim):
+                return None
             existing = conn.execute(
                 "SELECT id, title, body FROM notes WHERE id = ?", (note_id,)
             ).fetchone()

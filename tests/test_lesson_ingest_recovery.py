@@ -118,3 +118,85 @@ def test_failed_artifact_flag_does_not_leave_a_completed_job(captures, monkeypat
         row = conn.execute("SELECT status,processed_at FROM ingest_queue WHERE artifact_id=?", (aid,)).fetchone()
         assert tuple(row) == ("failed", None)
         assert conn.execute("SELECT ingested FROM session_artifacts WHERE id=?", (aid,)).fetchone()[0] == 0
+
+
+def _run_one_batch(monkeypatch):
+    async def ready():
+        pass
+
+    async def stop(*args):
+        raise asyncio.CancelledError()
+
+    with monkeypatch.context() as controls:
+        controls.setattr("brain.workers._boot.wait_for_health_bind", ready)
+        controls.setattr(worker.asyncio, "sleep", stop)
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(worker.ingest_loop())
+
+
+@pytest.mark.parametrize("near_duplicate", [False, True])
+def test_lesson_note_and_receipt_commit_once_on_retry(captures, monkeypatch, near_duplicate):
+    from types import SimpleNamespace
+
+    aid = asyncio.run(capture())
+    monkeypatch.setattr(worker, "_junk_filter_enabled", lambda: False)
+    monkeypatch.setattr(worker, "_near_dedup_enabled", lambda: near_duplicate)
+    monkeypatch.setattr(worker, "_async_categorization_enabled", lambda: False)
+    monkeypatch.setattr(worker, "classify", lambda *_a, **_kw: SimpleNamespace(primary_tag=None, confidence=0))
+    monkeypatch.setattr(worker, "find_write_time_duplicate", lambda *_a, **_kw: {"id": "canonical"})
+
+    def embed(_):
+        assert not db.get_connection().in_transaction
+        return [1.0] + [0.0] * 383
+
+    monkeypatch.setattr("brain.utils.embeddings.embed", embed)
+    with db.transaction() as conn:
+        conn.execute("""INSERT INTO notes (id,title,body,strength,created_at,updated_at)
+                        VALUES ('canonical','Old report','Similar text',4,'2026-01-01','2026-01-01')""")
+        conn.execute("""CREATE TRIGGER reject_completion BEFORE UPDATE OF status ON ingest_queue
+                        WHEN NEW.status='completed'
+                        BEGIN SELECT RAISE(ABORT,'lost completion'); END""")
+
+    def snapshot():
+        with db.transaction() as conn:
+            return (
+                conn.execute("SELECT strength FROM notes WHERE id='canonical'").fetchone()[0],
+                conn.execute("SELECT count(*) FROM notes WHERE body=?", (BODY,)).fetchone()[0],
+                conn.execute("SELECT ingested FROM session_artifacts WHERE id=?", (aid,)).fetchone()[0],
+                conn.execute("SELECT status FROM ingest_queue ORDER BY id DESC LIMIT 1").fetchone()[0],
+            )
+
+    _run_one_batch(monkeypatch)
+    assert snapshot() == (4, 0, 0, "failed")
+    with db.transaction() as conn:
+        conn.execute("DROP TRIGGER reject_completion")
+    assert asyncio.run(capture()) == aid
+    _run_one_batch(monkeypatch)
+    expect = (4.5, 0, 1, "completed") if near_duplicate else (4, 1, 1, "completed")
+    assert snapshot() == expect
+    assert asyncio.run(capture()) == aid
+    # Even a pre-existing duplicate job cannot count one capture twice.
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO ingest_queue (artifact_id,priority,created_at) VALUES (?,1,'2026-01-01')", (aid,))
+    _run_one_batch(monkeypatch)
+    assert snapshot() == expect
+    assert worker._claim_next_ingest_job() is None
+
+
+def test_lesson_note_failure_does_not_commit_a_receipt(captures, monkeypatch):
+    from types import SimpleNamespace
+
+    aid = asyncio.run(capture())
+    monkeypatch.setattr(worker, "_junk_filter_enabled", lambda: False)
+    monkeypatch.setattr(worker, "_near_dedup_enabled", lambda: False)
+    monkeypatch.setattr(worker, "classify", lambda *_a, **_kw: SimpleNamespace(primary_tag=None, confidence=0))
+    monkeypatch.setattr("brain.utils.embeddings.embed", lambda _: [1.0] + [0.0] * 383)
+    with db.transaction() as conn:
+        conn.execute("""CREATE TRIGGER reject_note BEFORE INSERT ON notes
+                        BEGIN SELECT RAISE(ABORT,'note unavailable'); END""")
+    _run_one_batch(monkeypatch)
+    with db.transaction() as conn:
+        assert conn.execute("SELECT count(*) FROM notes WHERE body=?", (BODY,)).fetchone()[0] == 0
+        assert conn.execute("SELECT ingested FROM session_artifacts WHERE id=?", (aid,)).fetchone()[0] == 0
+        row = conn.execute("SELECT status,processed_at FROM ingest_queue WHERE artifact_id=?", (aid,)).fetchone()
+        assert tuple(row) == ("failed", None)

@@ -135,6 +135,10 @@ test('installHooks copies hooks, merges settings safely, and is idempotent', () 
       fs.readFileSync(path.join(projectDir, '.claude', 'hooks', 'vault-session-stop.js'), 'utf8'),
       '// stop\n',
     );
+    assert.equal(
+      fs.readFileSync(path.join(projectDir, '.claude', 'hooks', 'package.json'), 'utf8'),
+      '{"type": "commonjs"}\n',
+    );
 
     const written = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
     assert.deepEqual(written.env, { CUSTOM_FLAG: '1' });
@@ -158,6 +162,54 @@ test('installHooks copies hooks, merges settings safely, and is idempotent', () 
     assert.equal(second.hooks.SessionEnd.length, 1);
     assert.equal(fs.readFileSync(settingsPath, 'utf8').endsWith('\n'), true);
   } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('installHooks refuses symlinked .claude directories and target files', () => {
+  const tmp = makeTempDir('nv-hooks-sym-');
+  const origLstatSync = fs.lstatSync;
+  try {
+    const repoRoot = makeFixtureRepo(tmp);
+    const projectDir = path.join(tmp, 'project');
+    const outsideDir = path.join(tmp, 'outside');
+    fs.mkdirSync(projectDir, { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+
+    const claudeDir = path.join(projectDir, '.claude');
+    const hooksDir = path.join(claudeDir, 'hooks');
+    const protectedTargets = [
+      claudeDir,
+      hooksDir,
+      path.join(hooksDir, 'lib'),
+      path.join(hooksDir, 'package.json'),
+      path.join(claudeDir, 'settings.json'),
+      path.join(hooksDir, 'vault-session-start.js'),
+    ];
+
+    for (const badPath of protectedTargets) {
+      fs.lstatSync = (targetPath, ...rest) => {
+        if (path.resolve(String(targetPath)) === path.resolve(badPath)) {
+          return { isSymbolicLink: () => true };
+        }
+        return origLstatSync.call(fs, targetPath, ...rest);
+      };
+      assert.throws(
+        () => installHooks(projectDir, { repoRoot }),
+        /Refusing to write through symlink/,
+        `expected symlink rejection for ${badPath}`,
+      );
+    }
+
+    // Real directory symlink/junction check on .claude.
+    fs.lstatSync = origLstatSync;
+    fs.symlinkSync(outsideDir, claudeDir, process.platform === 'win32' ? 'junction' : 'dir');
+    assert.throws(
+      () => installHooks(projectDir, { repoRoot }),
+      /Refusing to write through symlink/,
+    );
+  } finally {
+    fs.lstatSync = origLstatSync;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

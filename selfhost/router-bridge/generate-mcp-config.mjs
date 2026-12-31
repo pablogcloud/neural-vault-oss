@@ -115,6 +115,19 @@ function ensureHookEntry(hookList, command) {
   return list;
 }
 
+function assertNotSymlink(targetPath) {
+  let stat;
+  try {
+    stat = fs.lstatSync(targetPath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return;
+    throw err;
+  }
+  if (stat.isSymbolicLink()) {
+    throw new Error(`Refusing to write through symlink: ${targetPath}`);
+  }
+}
+
 export function installHooks(projectDir, { repoRoot = REPO_ROOT } = {}) {
   if (!projectDir || typeof projectDir !== 'string' || !projectDir.trim()) {
     throw new Error('--install-hooks needs a project directory');
@@ -129,7 +142,21 @@ export function installHooks(projectDir, { repoRoot = REPO_ROOT } = {}) {
   }
   const claudeDir = path.join(resolvedProject, '.claude');
   const hooksDir = path.join(claudeDir, 'hooks');
+  const hooksLibDir = path.join(hooksDir, 'lib');
+  const hooksPkgPath = path.join(hooksDir, 'package.json');
   const settingsPath = path.join(claudeDir, 'settings.json');
+
+  assertNotSymlink(claudeDir);
+  assertNotSymlink(hooksDir);
+  assertNotSymlink(hooksLibDir);
+  assertNotSymlink(hooksPkgPath);
+  assertNotSymlink(settingsPath);
+  for (const file of HOOK_FILES) {
+    assertNotSymlink(path.join(hooksDir, file));
+  }
+  for (const relLib of HOOK_LIB_FILES) {
+    assertNotSymlink(path.join(hooksDir, relLib));
+  }
 
   let settings = {};
   if (fs.existsSync(settingsPath)) {
@@ -163,6 +190,7 @@ export function installHooks(projectDir, { repoRoot = REPO_ROOT } = {}) {
   };
 
   fs.mkdirSync(hooksDir, { recursive: true });
+  fs.writeFileSync(hooksPkgPath, '{"type": "commonjs"}\n', 'utf8');
   for (const file of HOOK_FILES) {
     fs.copyFileSync(path.join(hooksSrcDir, file), path.join(hooksDir, file));
   }

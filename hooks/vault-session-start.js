@@ -15,14 +15,67 @@ function resolveApiToken(env = process.env) {
     return env.NEURAL_VAULT_API_TOKEN || env.VAULT_API_TOKEN || env.BRAIN_API_TOKEN || '';
 }
 
-function inferScope(projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd()) {
-    if (!projectDir || typeof projectDir !== 'string') return null;
-    const trimmed = projectDir.trim().replace(/[\\/]+$/, '');
+function normalizeScopeName(dirPath) {
+    if (!dirPath || typeof dirPath !== 'string') return null;
+    const trimmed = dirPath.trim().replace(/[\\/]+$/, '');
     if (!trimmed || /^[A-Za-z]:$/.test(trimmed)) return null;
     const base = path.basename(trimmed.replace(/\\/g, '/'));
     if (!base || /^[A-Za-z]:$/.test(base)) return null;
     const normalized = base.toLowerCase().trim().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
     return normalized || null;
+}
+
+function isNestedUnder(childPath, parentPath) {
+    if (!childPath || !parentPath) return false;
+    const normChild = childPath.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    const normParent = parentPath.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!normChild || !normParent || /^[A-Za-z]:$/.test(normParent)) return false;
+    const cmpChild = /^[A-Za-z]:/.test(normChild) ? normChild.toLowerCase() : normChild;
+    const cmpParent = /^[A-Za-z]:/.test(normParent) ? normParent.toLowerCase() : normParent;
+    if (cmpChild === cmpParent) return true;
+    return cmpChild.startsWith(cmpParent + '/');
+}
+
+function findGitRoot(startDir) {
+    if (!startDir || typeof startDir !== 'string') return null;
+    const trimmed = startDir.trim();
+    if (!trimmed || /^[A-Za-z]:[\\/]?$/.test(trimmed)) return null;
+    try {
+        if (!fs.existsSync(trimmed)) return null;
+        let current = path.resolve(trimmed);
+        while (true) {
+            if (fs.existsSync(path.join(current, '.git'))) {
+                return current;
+            }
+            const parent = path.dirname(current);
+            if (!parent || parent === current) break;
+            current = parent;
+        }
+    } catch {
+        return null;
+    }
+    return null;
+}
+
+function inferScope(cwd, env = process.env) {
+    const envProjectDir = env && typeof env.CLAUDE_PROJECT_DIR === 'string'
+        ? env.CLAUDE_PROJECT_DIR.trim()
+        : '';
+    const raw = cwd === undefined ? (envProjectDir || process.cwd()) : cwd;
+    if (!raw || typeof raw !== 'string') return null;
+    const trimmed = raw.trim().replace(/[\\/]+$/, '');
+    if (!trimmed || /^[A-Za-z]:$/.test(trimmed)) return null;
+
+    const gitRoot = findGitRoot(trimmed);
+    if (gitRoot) {
+        return normalizeScopeName(gitRoot);
+    }
+
+    if (envProjectDir && isNestedUnder(trimmed, envProjectDir)) {
+        return normalizeScopeName(envProjectDir);
+    }
+
+    return normalizeScopeName(trimmed);
 }
 
 async function main() {

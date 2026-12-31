@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -27,6 +30,46 @@ test('inferScope returns null for empty or root paths', () => {
   assert.equal(inferScope('C:\\'), null);
   assert.equal(inferScope('C:/'), null);
   assert.equal(inferScope(null), null);
+});
+
+test('inferScope resolves git root basename for nested cwd inside a git repo', () => {
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'nv-scope-git-'));
+  try {
+    const repoRoot = path.join(tmpBase, 'My-Project');
+    const nestedDir = path.join(repoRoot, 'src', 'sub');
+    fs.mkdirSync(path.join(repoRoot, '.git'), { recursive: true });
+    fs.mkdirSync(nestedDir, { recursive: true });
+    assert.equal(inferScope(nestedDir, {}), 'my-project');
+
+    const wtRoot = path.join(tmpBase, 'Wt.Repo');
+    const wtNested = path.join(wtRoot, 'packages', 'api');
+    fs.mkdirSync(wtNested, { recursive: true });
+    fs.writeFileSync(path.join(wtRoot, '.git'), 'gitdir: ../.git/worktrees/wt\n', 'utf8');
+    assert.equal(inferScope(wtNested, {}), 'wt.repo');
+  } finally {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+});
+
+test('inferScope resolves CLAUDE_PROJECT_DIR basename for synthetic nested cwd', () => {
+  assert.equal(
+    inferScope('/virtual/workspace/Sample-Repo/src/deep', {
+      CLAUDE_PROJECT_DIR: '/virtual/workspace/Sample-Repo',
+    }),
+    'sample-repo',
+  );
+  assert.equal(
+    inferScope('C:\\virtual\\MyApp\\src\\components', {
+      CLAUDE_PROJECT_DIR: 'C:\\virtual\\MyApp\\',
+    }),
+    'myapp',
+  );
+  assert.equal(
+    inferScope('/virtual/workspace/Sample-Repo-Extra/src', {
+      CLAUDE_PROJECT_DIR: '/virtual/workspace/Sample-Repo',
+    }),
+    'src',
+  );
 });
 
 // --- formatContext ----------------------------------------------------------

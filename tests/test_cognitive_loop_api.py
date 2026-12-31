@@ -720,6 +720,92 @@ def test_graduate_note_schema_sql_idempotent_and_hides_from_reads(vault):
     assert row["reviewed_by"] == "maintainer"
 
 
+def test_graduate_note_replay_and_pre_retracted_preserve_history(vault):
+    client, conn = vault
+    original_retracted = "2026-01-15T08:30:00+00:00"
+    original_updated = "2026-01-15T08:00:00+00:00"
+    _add_note(
+        conn,
+        "pre-retracted-1",
+        title="Previously retracted rule",
+        category="principle",
+        body="old body",
+        tags='["scope:guard"]',
+        retracted_at=original_retracted,
+        retract_reason="manual-security-retraction",
+        updated_at=original_updated,
+    )
+
+    resp = client.post(
+        "/admin/notes/pre-retracted-1/graduate",
+        json={
+            "enforced_by": "tests/test_security.py",
+            "reason": "attempt-to-overwrite-reason",
+            "reviewed_by": "reviewer-a",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["retracted_at"] == original_retracted
+
+    row_after_first = conn.execute(
+        "SELECT retracted_at, retract_reason, tags, updated_at, reviewed_at, reviewed_by "
+        "FROM notes WHERE id = 'pre-retracted-1'"
+    ).fetchone()
+    assert row_after_first["retracted_at"] == original_retracted
+    assert row_after_first["retract_reason"] == "manual-security-retraction"
+    assert "lifecycle:graduated" in json.loads(row_after_first["tags"])
+    assert "enforced_by:tests/test_security.py" in json.loads(row_after_first["tags"])
+    assert row_after_first["reviewed_by"] == "reviewer-a"
+
+    # Identical replay must not mutate updated_at, reviewed_at, retracted_at, or retract_reason.
+    replay = client.post(
+        "/admin/notes/pre-retracted-1/graduate",
+        json={
+            "enforced_by": "tests/test_security.py",
+            "reason": "another-reason",
+            "reviewed_by": "reviewer-b",
+        },
+    )
+    assert replay.status_code == 200
+    assert replay.json()["retracted_at"] == original_retracted
+
+    row_after_replay = conn.execute(
+        "SELECT retracted_at, retract_reason, tags, updated_at, reviewed_at, reviewed_by "
+        "FROM notes WHERE id = 'pre-retracted-1'"
+    ).fetchone()
+    assert row_after_replay["retracted_at"] == original_retracted
+    assert row_after_replay["retract_reason"] == "manual-security-retraction"
+    assert row_after_replay["updated_at"] == row_after_first["updated_at"]
+    assert row_after_replay["reviewed_at"] == row_after_first["reviewed_at"]
+    assert row_after_replay["reviewed_by"] == "reviewer-a"
+
+
+def test_graduate_note_replay_preserves_timestamps_on_fresh_note(vault):
+    client, conn = vault
+    _add_note(conn, "fresh-grad-1", title="Fresh rule", category="principle")
+    first = client.post(
+        "/admin/notes/fresh-grad-1/graduate",
+        json={"enforced_by": "hooks/check.js", "reason": "initial-reason", "reviewed_by": "alice"},
+    )
+    assert first.status_code == 200
+    snap1 = conn.execute(
+        "SELECT retracted_at, retract_reason, updated_at, reviewed_at, reviewed_by "
+        "FROM notes WHERE id = 'fresh-grad-1'"
+    ).fetchone()
+
+    second = client.post(
+        "/admin/notes/fresh-grad-1/graduate",
+        json={"enforced_by": "hooks/check.js", "reason": "overwrite-attempt", "reviewed_by": "bob"},
+    )
+    assert second.status_code == 200
+    assert second.json()["retracted_at"] == snap1["retracted_at"]
+    snap2 = conn.execute(
+        "SELECT retracted_at, retract_reason, updated_at, reviewed_at, reviewed_by "
+        "FROM notes WHERE id = 'fresh-grad-1'"
+    ).fetchone()
+    assert dict(snap2) == dict(snap1)
+
+
 def test_graduate_note_sets_review_status_when_schema_allows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db_path = tmp_path / "grad_open.db"
     database._invalidate_connection()

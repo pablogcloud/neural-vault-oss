@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from datetime import date, datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -69,12 +70,53 @@ _UNSAFE_STEM_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _MULTI_UNDERSCORE_RE = re.compile(r"_+")
 
 
+_JSON_SECRET_RE = re.compile(
+    r'("[A-Za-z0-9._-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|'
+    r'refresh[_-]?token|client[_-]?secret|session[_-]?token|private[_-]?key|'
+    r'secret|password|passwd|pwd|cookie|authorization|token)"\s*:\s*")'
+    r'((?:\\.|[^"\\]){6,})(")',
+    re.IGNORECASE,
+)
+
+
+def _redact_json_secret(match: re.Match[str]) -> str:
+    value = match.group(2)
+    if "[REDACTED" in value:
+        return match.group(0)
+    return f"{match.group(1)}[REDACTED]{match.group(3)}"
+
+
 def redact_secrets(text: str) -> str:
     """Replace sensitive tags, tokens, and secret assignments with placeholders."""
     redacted = text
     for pattern, replacement in _REDACTION_RULES:
         redacted = pattern.sub(replacement, redacted)
-    return redacted
+    return _JSON_SECRET_RE.sub(_redact_json_secret, redacted)
+
+
+def _ensure_private_dir(path: Path) -> None:
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name != "nt":
+        try:
+            os.chmod(path, 0o700)
+        except OSError:
+            pass
+
+
+def _write_private_text(path: Path, text: str) -> None:
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        handle = os.fdopen(fd, "w", encoding="utf-8", newline="\n")
+    except Exception:
+        os.close(fd)
+        raise
+    with handle:
+        handle.write(text)
+    if os.name != "nt":
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
 
 
 def _strip_system_reminders(text: str) -> str:
@@ -383,8 +425,8 @@ def extract_transcripts(
 
     out_path = Path(output_dir)
     batches_dir = out_path / "batches"
-    out_path.mkdir(parents=True, exist_ok=True)
-    batches_dir.mkdir(parents=True, exist_ok=True)
+    _ensure_private_dir(out_path)
+    _ensure_private_dir(batches_dir)
 
     candidates = sorted(
         (p for p in in_path.rglob("*.jsonl") if p.is_file()),
@@ -415,7 +457,7 @@ def extract_transcripts(
         out_name = f"{idx:03d}_{stem}.txt"
         out_file = out_path / out_name
         content = _render_transcript(out_name, item)
-        out_file.write_text(content, encoding="utf-8", newline="\n")
+        _write_private_text(out_file, content)
         extracted_files.append(str(out_file))
         rendered_items.append((out_name, content))
 
@@ -431,7 +473,7 @@ def extract_transcripts(
                 f"=== TRANSCRIPT: {name} ===\n{content.rstrip()}"
                 for name, content in group
             ) + "\n"
-            batch_path.write_text(batch_text, encoding="utf-8", newline="\n")
+            _write_private_text(batch_path, batch_text)
             batch_files.append(str(batch_path))
 
     return {

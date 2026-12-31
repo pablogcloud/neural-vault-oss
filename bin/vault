@@ -1138,8 +1138,20 @@ def cmd_snapshot(args, cfg):
         parent = os.path.dirname(args.out)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        with open(args.out, "w", encoding="utf-8") as f:
-            f.write(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+        payload_text = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+        fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+        except Exception:
+            os.close(fd)
+            raise
+        with handle:
+            handle.write(payload_text)
+        if os.name != "nt":
+            try:
+                os.chmod(args.out, 0o600)
+            except OSError:
+                pass
         count = (
             result["count"]
             if isinstance(result, dict) and isinstance(result.get("count"), int)
@@ -1397,13 +1409,16 @@ def _parse_snapshot_text(snapshot_text: str) -> list[dict]:
     return notes
 
 
+_EXPORT_MANIFEST_NAME = ".vault-export-manifest.json"
+
+
 def _load_export_from_api(
     cfg: dict,
     *,
     scope: str | None = None,
     category: str | None = None,
     limit: int | None = None,
-) -> tuple[list[dict], list[dict]]:
+) -> tuple[list[dict], list[dict], bool, list[str]]:
     max_notes = min(500, limit) if (limit is not None and limit > 0) else 500
     params: dict = {
         "max_notes": max_notes,
@@ -1416,19 +1431,32 @@ def _load_export_from_api(
 
     raw_notes: list[dict] = []
     raw_links: list[dict] = []
+    warnings: list[str] = []
+    truncated = False
+    server_scoped = False
     try:
         snap = api_get(cfg, "/lint/snapshot", params=params)
+        server_scoped = bool(scope)
         if isinstance(snap, dict):
+            if snap.get("truncated"):
+                truncated = True
+                warnings.append(
+                    f"Snapshot response was truncated at max_notes={max_notes}; some notes were omitted."
+                )
             if isinstance(snap.get("notes"), list):
                 raw_notes = [n for n in snap.get("notes", []) if isinstance(n, dict)]
             elif isinstance(snap.get("snapshot"), str):
                 raw_notes = _parse_snapshot_text(snap["snapshot"])
+                warnings.append(
+                    "Using /lint/snapshot text fallback: tags, links, and created_at metadata are omitted."
+                )
             raw_links = [lk for lk in snap.get("links", []) if isinstance(lk, dict)]
         elif isinstance(snap, list):
             raw_notes = [n for n in snap if isinstance(n, dict)]
     except VaultError as exc:
         if exc.status_code not in (404, 405):
             raise
+        server_scoped = False
         categories = [category] if category else _EXPORT_FALLBACK_CATEGORIES
         for cat in categories:
             page = api_get(
@@ -1445,7 +1473,7 @@ def _load_export_from_api(
             continue
         if category is not None and str(note.get("category") or "") != category:
             continue
-        if scope and not _matches_scope(note, scope):
+        if scope and not server_scoped and not _matches_scope(note, scope):
             continue
         notes.append(note)
         note_links = note.get("links")
@@ -1465,6 +1493,15 @@ def _load_export_from_api(
         if limit is not None and limit >= 0 and len(notes) >= limit:
             break
 
+    body_truncated_count = sum(
+        1 for n in notes if len(str(n.get("body") or "")) >= 8000
+    )
+    if body_truncated_count:
+        truncated = True
+        warnings.append(
+            f"{body_truncated_count} exported note body/bodies reached 8000 characters and may be truncated."
+        )
+
     exported_ids = {str(n["id"]) for n in notes if n.get("id") is not None}
     links = [
         {
@@ -1477,7 +1514,53 @@ def _load_export_from_api(
         and str(lk.get("target_id") or "") in exported_ids
         and str(lk.get("source_id") or "") != str(lk.get("target_id") or "")
     ]
-    return notes, links
+    return notes, links, truncated, warnings
+
+
+def _read_export_manifest(manifest_path: Path) -> list[str]:
+    if not manifest_path.is_file():
+        return []
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return []
+    if isinstance(data, dict) and isinstance(data.get("files"), list):
+        return [item for item in data["files"] if isinstance(item, str)]
+    if isinstance(data, list):
+        return [item for item in data if isinstance(item, str)]
+    return []
+
+
+def _prune_stale_exports(out_dir: Path, previous_files: list[str], current_files: set[str]) -> list[str]:
+    out_root = out_dir.resolve()
+    removed: list[str] = []
+    for rel in previous_files:
+        norm_rel = rel.replace("\\", "/").lstrip("/")
+        if norm_rel in current_files or not norm_rel.lower().endswith(".md"):
+            continue
+        if Path(rel).is_absolute():
+            continue
+        candidate = out_dir / rel
+        try:
+            resolved = candidate.resolve()
+            if not resolved.is_relative_to(out_root) or resolved == out_root:
+                continue
+        except (OSError, ValueError):
+            continue
+        if resolved.is_file():
+            try:
+                resolved.unlink()
+                removed.append(norm_rel)
+            except OSError:
+                continue
+            parent = resolved.parent
+            while parent != out_root and parent.is_relative_to(out_root):
+                try:
+                    parent.rmdir()
+                except OSError:
+                    break
+                parent = parent.parent
+    return removed
 
 
 def cmd_export(args, cfg):
@@ -1489,16 +1572,23 @@ def cmd_export(args, cfg):
             category=args.category,
             limit=args.limit,
         )
+        truncated = False
+        warnings: list[str] = []
     else:
-        notes, links = _load_export_from_api(
+        notes, links, truncated, warnings = _load_export_from_api(
             cfg,
             scope=args.scope,
             category=args.category,
             limit=args.limit,
         )
 
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+
     out_dir = Path(args.obsidian)
     out_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = out_dir / _EXPORT_MANIFEST_NAME
+    previous_files = _read_export_manifest(manifest_path)
 
     used_by_cat: dict[str, set[str]] = {}
     records: list[dict] = []
@@ -1545,10 +1635,12 @@ def cmd_export(args, cfg):
         outgoing.setdefault(src, []).append((rel, dst))
         incoming.setdefault(dst, []).append((rel, src))
 
+    current_files: set[str] = set()
     for rec in records:
         cat_dir = out_dir / rec["category"]
         cat_dir.mkdir(parents=True, exist_ok=True)
         note_path = cat_dir / f"{rec['slug']}.md"
+        current_files.add(f"{rec['category']}/{rec['slug']}.md")
 
         fm_lines = [
             "---",
@@ -1608,6 +1700,12 @@ def cmd_export(args, cfg):
     principles_path = out_dir / "principles.md"
     principles_path.write_text("\n".join(principle_lines) + "\n", encoding="utf-8")
 
+    _prune_stale_exports(out_dir, previous_files, current_files)
+    manifest_path.write_text(
+        json.dumps({"version": 1, "files": sorted(current_files)}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
     print(
         json.dumps(
             {
@@ -1616,6 +1714,8 @@ def cmd_export(args, cfg):
                 "categories": category_counts,
                 "index": str(index_path),
                 "principles": str(principles_path),
+                "truncated": truncated,
+                "warnings": warnings,
             },
             indent=2,
             ensure_ascii=False,
@@ -1722,18 +1822,35 @@ def cmd_seed(args, cfg):
         else:
             p_skipped += 1
         note_id = res.get("note_id")
-        if args.approve and note_id and (res.get("review_status") == "pending" or res.get("written")):
-            try:
-                api_post(
-                    cfg,
-                    f"/review/{quote(str(note_id), safe='')}/approve",
-                    {"reviewed_by": provenance},
-                    idempotent=True,
-                )
-                p_approved += 1
-            except VaultError as exc:
-                if exc.status_code not in (404, 409):
-                    raise
+        if args.approve and note_id:
+            review_status = res.get("review_status")
+            should_approve = bool(res.get("written")) or review_status == "pending"
+            if not should_approve and review_status is None:
+                try:
+                    existing_note = api_get(
+                        cfg, f"/review/notes/{quote(str(note_id), safe='')}"
+                    )
+                except VaultError as exc:
+                    if exc.status_code not in (404, 405):
+                        raise
+                    existing_note = None
+                if (
+                    isinstance(existing_note, dict)
+                    and existing_note.get("review_status") == "pending"
+                ):
+                    should_approve = True
+            if should_approve:
+                try:
+                    api_post(
+                        cfg,
+                        f"/review/{quote(str(note_id), safe='')}/approve",
+                        {"reviewed_by": provenance},
+                        idempotent=True,
+                    )
+                    p_approved += 1
+                except VaultError as exc:
+                    if exc.status_code not in (404, 409):
+                        raise
 
     pb_written = pb_skipped = pb_approved = 0
     for item in playbooks:
@@ -1753,13 +1870,9 @@ def cmd_seed(args, cfg):
                 raise
             existing = None
 
-        matches = existing is not None and all(
-            existing.get(k) == candidate[k]
-            for k in ("title", "domain", "trigger_keywords", "steps", "checks", "reasoning")
-        )
-        if matches:
+        if existing is not None:
             pb_skipped += 1
-            if args.approve and existing.get("status") == "draft":
+            if args.approve and existing.get("status") in ("draft", "pending"):
                 api_post(
                     cfg,
                     f"/playbooks/{quote(slug, safe='')}/approve",

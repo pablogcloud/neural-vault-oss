@@ -894,6 +894,201 @@ def test_export_api_404_fallback_to_notes_by_category(
     assert not list(out_dir.rglob("*excluded*"))
 
 
+def test_export_api_warnings_truncation_and_server_scoped_match(
+    vault, monkeypatch, tmp_path: Path, capsys
+):
+    long_body = "X" * 8000
+
+    def fake_get(cfg, path, params=None):
+        assert path == "/lint/snapshot"
+        assert params["scope"] == "alpha-scope"
+        return {
+            "count": 2,
+            "truncated": True,
+            "snapshot": (
+                "=== tag-only-1 | lesson | 2026-02-01T00:00:00Z | alpha_scope/core.py ===\n"
+                "# Watched Path Match\n"
+                "Body does not repeat the scope keyword.\n\n"
+                "=== long-2 | principle | 2026-02-02T00:00:00Z | ===\n"
+                "# Long Principle\n"
+                f"{long_body}\n\n"
+            ),
+        }
+
+    monkeypatch.setattr(vault, "api_get", fake_get)
+    out_dir = tmp_path / "api_scoped_warn"
+    vault.cmd_export(
+        SimpleNamespace(
+            obsidian=str(out_dir),
+            db=None,
+            scope="alpha-scope",
+            category=None,
+            limit=50,
+        ),
+        {"base_url": "http://example.invalid", "token": "t"},
+    )
+
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert result["exported"] == 2
+    assert result["truncated"] is True
+    assert len(result["warnings"]) >= 3
+    joined_warnings = " ".join(result["warnings"]).lower()
+    assert "truncated" in joined_warnings
+    assert "tags" in joined_warnings and "links" in joined_warnings and "created_at" in joined_warnings
+    assert "8000" in joined_warnings
+    assert "warning:" in captured.err.lower()
+    # Tag-only/watched-path-only match returned by server MUST NOT be dropped by local scope filter.
+    assert (out_dir / "lesson" / "watched-path-match.md").is_file()
+    assert (out_dir / "principle" / "long-principle.md").is_file()
+
+
+def test_export_reexport_prunes_stale_manifest_files_only(
+    vault, monkeypatch, tmp_path: Path, capsys
+):
+    out_dir = tmp_path / "reexport"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    user_note = out_dir / "My Personal Note.md"
+    user_note.write_text("# Keep me\nUser owned note.\n", encoding="utf-8")
+
+    notes_by_run = [
+        [
+            {
+                "id": "n1",
+                "title": "Keep Rule",
+                "body": "Always keep.",
+                "category": "principle",
+                "tags": ["kind:principle"],
+                "review_status": "approved",
+            },
+            {
+                "id": "n2",
+                "title": "Withdrawn Lesson",
+                "body": "Will be retracted later.",
+                "category": "lesson",
+                "tags": ["kind:lesson"],
+                "review_status": "approved",
+            },
+        ],
+        [
+            {
+                "id": "n1",
+                "title": "Keep Rule",
+                "body": "Always keep.",
+                "category": "principle",
+                "tags": ["kind:principle"],
+                "review_status": "approved",
+            },
+        ],
+    ]
+    current_idx = {"i": 0}
+
+    def fake_get(cfg, path, params=None):
+        assert path == "/lint/snapshot"
+        return {"notes": notes_by_run[current_idx["i"]], "links": [], "truncated": False}
+
+    monkeypatch.setattr(vault, "api_get", fake_get)
+    cfg = {"base_url": "http://example.invalid", "token": "t"}
+
+    vault.cmd_export(
+        SimpleNamespace(obsidian=str(out_dir), db=None, scope=None, category=None, limit=None),
+        cfg,
+    )
+    capsys.readouterr()
+    assert (out_dir / "principle" / "keep-rule.md").is_file()
+    assert (out_dir / "lesson" / "withdrawn-lesson.md").is_file()
+    manifest_path = out_dir / ".vault-export-manifest.json"
+    assert manifest_path.is_file()
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["files"] == [
+        "lesson/withdrawn-lesson.md",
+        "principle/keep-rule.md",
+    ]
+
+    # Second run withdraws n2: stale file and empty lesson/ dir removed, user note preserved.
+    current_idx["i"] = 1
+    vault.cmd_export(
+        SimpleNamespace(obsidian=str(out_dir), db=None, scope=None, category=None, limit=None),
+        cfg,
+    )
+    capsys.readouterr()
+    assert (out_dir / "principle" / "keep-rule.md").is_file()
+    assert not (out_dir / "lesson" / "withdrawn-lesson.md").exists()
+    assert not (out_dir / "lesson").exists()
+    assert user_note.is_file()
+    assert "User owned note." in user_note.read_text(encoding="utf-8")
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["files"] == [
+        "principle/keep-rule.md",
+    ]
+
+
+def test_extractor_redacts_unprefixed_json_credentials_and_sets_private_modes(
+    extractor, tmp_path: Path, monkeypatch
+):
+    raw_json_secrets = {
+        "api_key": "plainkey1234",
+        "access_token": "accesstoken99",
+        "auth_token": "authtoken88",
+        "refresh_token": "refreshtoken77",
+        "client_secret": "clientsecret66",
+        "secret": "baresecret55",
+        "password": "hunter2password",
+        "passwd": "passwdvalue44",
+        "pwd": "pwdval33",
+        "private_key": "rawprivatekey22",
+        "session_token": "sessiontok11",
+        "cookie": "sid=cookievalue00",
+        "authorization": "Basic dXNlcjpwYXNz",
+        "token": "baretok9999",
+    }
+    sample = json.dumps(
+        {
+            **raw_json_secrets,
+            "short_pwd": "12345",
+            "already": "[REDACTED]",
+            "token_count": 123456,
+        }
+    )
+    redacted = extractor.redact_secrets(sample)
+    parsed = json.loads(redacted)
+    for key, val in raw_json_secrets.items():
+        assert key in parsed
+        assert val not in redacted, f"JSON secret for {key} leaked"
+        assert parsed[key] == "[REDACTED]"
+    assert parsed["short_pwd"] == "12345"
+    assert parsed["already"] == "[REDACTED]"
+    assert parsed["token_count"] == 123456
+
+    # Ensure already-redacted bearer stays untouched.
+    assert extractor.redact_secrets('{"authorization": "Bearer [REDACTED]"}') == (
+        '{"authorization": "Bearer [REDACTED]"}'
+    )
+
+    # Verify os.open mode 0o600 and mkdir mode 0o700 are requested.
+    open_modes = []
+    real_open = extractor.os.open
+
+    def spy_open(path, flags, mode=0o777, *args, **kwargs):
+        open_modes.append((Path(path).name, mode))
+        return real_open(path, flags, mode, *args, **kwargs)
+
+    monkeypatch.setattr(extractor.os, "open", spy_open)
+    in_dir = tmp_path / "sec_in"
+    out_dir = tmp_path / "sec_out"
+    _write_jsonl(
+        in_dir / "s.jsonl",
+        [{"role": "user", "content": "hello", "timestamp": "2026-02-10T00:00:00Z"}],
+    )
+    summary = extractor.extract_transcripts(in_dir, out_dir, batches=1)
+    assert summary["files_extracted"] == 1
+    assert ("000_s.txt", 0o600) in open_modes
+    assert ("batch_0.txt", 0o600) in open_modes
+    if extractor.os.name != "nt":
+        assert (out_dir.stat().st_mode & 0o777) == 0o700
+        assert ((out_dir / "batches").stat().st_mode & 0o777) == 0o700
+        assert (Path(summary["extracted_files"][0]).stat().st_mode & 0o777) == 0o600
+        assert (Path(summary["batches"][0]).stat().st_mode & 0o777) == 0o600
+
+
 # ---------------------------------------------------------------------------
 # 3. Starter Pack & vault seed --pack engineering-principles
 # ---------------------------------------------------------------------------
@@ -1052,6 +1247,160 @@ def test_vault_seed_live_idempotent_and_approve(vault, monkeypatch, capsys):
     assert all(pb["status"] == "approved" for pb in playbooks_store.values())
 
 
+def test_vault_seed_approve_checks_review_detail_when_duplicate_omits_status(
+    vault, monkeypatch, capsys
+):
+    review_checks: list[str] = []
+    approvals: list[str] = []
+
+    def fake_get(cfg, path, params=None):
+        if path.startswith("/playbooks/"):
+            raise vault.VaultError("not found", status_code=404)
+        if path.startswith("/review/notes/"):
+            nid = path.removeprefix("/review/notes/")
+            review_checks.append(nid)
+            return {
+                "id": nid,
+                "review_status": "pending" if nid == "dup-pending" else "approved",
+            }
+        raise AssertionError(f"Unexpected GET {path}")
+
+    def fake_post(cfg, path, payload, idempotent=False):
+        if path == "/ingest/classified":
+            # Duplicate responses omit review_status completely.
+            nid = "dup-pending" if "first" in payload["title"].lower() else "dup-approved"
+            return {"written": False, "note_id": nid}
+        if path.endswith("/approve") and path.startswith("/review/"):
+            nid = path.removeprefix("/review/").removesuffix("/approve")
+            approvals.append(nid)
+            return {"note_id": nid, "review_status": "approved"}
+        if path == "/playbooks/" or path.endswith("/approve"):
+            return {"ok": True}
+        raise AssertionError(f"Unexpected POST {path}")
+
+    pack_path = vault._resolve_pack_path("engineering-principles")
+    del pack_path
+    import tempfile
+
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
+        json.dump(
+            {
+                "pack": "dup-test",
+                "version": "1",
+                "principles": [
+                    {"id": "p1", "title": "First Principle", "body": "Body one."},
+                    {"id": "p2", "title": "Second Principle", "body": "Body two."},
+                ],
+                "playbooks": [],
+            },
+            tf,
+        )
+        tmp_pack = tf.name
+
+    monkeypatch.setattr(vault, "api_get", fake_get)
+    monkeypatch.setattr(vault, "api_post", fake_post)
+    try:
+        vault.cmd_seed(
+            SimpleNamespace(pack=tmp_pack, dry_run=False, approve=True, provenance="rev"),
+            {"base_url": "http://example.invalid", "token": "t"},
+        )
+    finally:
+        Path(tmp_pack).unlink(missing_ok=True)
+
+    out = json.loads(capsys.readouterr().out)
+    assert out["principles"] == {"written": 0, "skipped": 2, "approved": 1}
+    assert sorted(review_checks) == ["dup-approved", "dup-pending"]
+    assert approvals == ["dup-pending"]
+
+
+def test_vault_seed_preserves_customized_existing_playbook(vault, monkeypatch, capsys):
+    import tempfile
+
+    playbooks_store = {
+        "custom-approved": {
+            "slug": "custom-approved",
+            "title": "Custom Local Title",
+            "domain": "ops",
+            "trigger_keywords": ["local"],
+            "steps": ["custom step"],
+            "checks": ["custom check"],
+            "reasoning": "customized locally",
+            "status": "approved",
+        },
+        "custom-draft": {
+            "slug": "custom-draft",
+            "title": "Custom Draft Title",
+            "domain": "ops",
+            "trigger_keywords": ["draft"],
+            "steps": ["draft step"],
+            "checks": ["draft check"],
+            "reasoning": "still draft",
+            "status": "draft",
+        },
+    }
+    posts: list[tuple[str, dict]] = []
+
+    def fake_get(cfg, path, params=None):
+        if path.startswith("/playbooks/"):
+            slug = path.removeprefix("/playbooks/")
+            if slug in playbooks_store:
+                return dict(playbooks_store[slug])
+            raise vault.VaultError("not found", status_code=404)
+        raise AssertionError(f"Unexpected GET {path}")
+
+    def fake_post(cfg, path, payload, idempotent=False):
+        posts.append((path, payload))
+        if path.endswith("/approve") and path.startswith("/playbooks/"):
+            slug = path.removeprefix("/playbooks/").removesuffix("/approve")
+            playbooks_store[slug]["status"] = "approved"
+            return {"slug": slug, "status": "approved"}
+        raise AssertionError(f"Must not overwrite existing playbook via POST {path}")
+
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
+        json.dump(
+            {
+                "pack": "preserve-test",
+                "version": "1",
+                "principles": [],
+                "playbooks": [
+                    {
+                        "slug": "custom-approved",
+                        "title": "Bundled Default Title",
+                        "domain": "general",
+                        "steps": ["bundled step"],
+                        "checks": ["bundled check"],
+                    },
+                    {
+                        "slug": "custom-draft",
+                        "title": "Bundled Draft Title",
+                        "domain": "general",
+                        "steps": ["bundled draft step"],
+                        "checks": ["bundled draft check"],
+                    },
+                ],
+            },
+            tf,
+        )
+        tmp_pack = tf.name
+
+    monkeypatch.setattr(vault, "api_get", fake_get)
+    monkeypatch.setattr(vault, "api_post", fake_post)
+    try:
+        vault.cmd_seed(
+            SimpleNamespace(pack=tmp_pack, dry_run=False, approve=True, provenance="rev"),
+            {"base_url": "http://example.invalid", "token": "t"},
+        )
+    finally:
+        Path(tmp_pack).unlink(missing_ok=True)
+
+    out = json.loads(capsys.readouterr().out)
+    assert out["playbooks"] == {"written": 0, "skipped": 2, "approved": 1}
+    assert posts == [("/playbooks/custom-draft/approve", {"approved_by": "rev"})]
+    assert playbooks_store["custom-approved"]["title"] == "Custom Local Title"
+    assert playbooks_store["custom-draft"]["title"] == "Custom Draft Title"
+    assert playbooks_store["custom-draft"]["status"] == "approved"
+
+
 # ---------------------------------------------------------------------------
 # 4. vault graduate & vault snapshot CLI
 # ---------------------------------------------------------------------------
@@ -1157,6 +1506,36 @@ def test_vault_snapshot_writes_file_and_reports_count(
     }
     assert out_file.is_file()
     assert json.loads(out_file.read_text(encoding="utf-8")) == server_payload
+
+
+def test_vault_snapshot_writes_output_with_private_mode(vault, monkeypatch, tmp_path: Path, capsys):
+    import os as _os
+
+    open_modes = []
+    real_open = vault.os.open
+
+    def spy_open(path, flags, mode=0o777, *args, **kwargs):
+        open_modes.append((Path(path).name, mode))
+        return real_open(path, flags, mode, *args, **kwargs)
+
+    monkeypatch.setattr(vault.os, "open", spy_open)
+    monkeypatch.setattr(vault, "api_get", lambda cfg, path, params=None: {"count": 1, "snapshot": "ok"})
+    out_file = tmp_path / "snap_private.json"
+    vault.cmd_snapshot(
+        SimpleNamespace(
+            scope=None,
+            categories=None,
+            max_notes=None,
+            max_body_chars=None,
+            out=str(out_file),
+        ),
+        {"base_url": "http://example.invalid", "token": "t"},
+    )
+    capsys.readouterr()
+    assert ("snap_private.json", 0o600) in open_modes
+    assert out_file.is_file()
+    if _os.name != "nt":
+        assert (out_file.stat().st_mode & 0o777) == 0o600
 
 
 # ---------------------------------------------------------------------------

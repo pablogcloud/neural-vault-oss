@@ -793,23 +793,46 @@ async def graduate_note(note_id: str, body: GraduateRequest, request: Request):
         cols = {
             r[1] for r in conn.execute("PRAGMA table_info(notes)").fetchall()
         }
-        tags = _parse_note_tags(row["tags"] if "tags" in cols else "[]")
-        for tag in ("lifecycle:graduated", f"enforced_by:{enforced_by}"):
+        existing_tags = _parse_note_tags(row["tags"] if "tags" in cols else "[]")
+        required_tags = ("lifecycle:graduated", f"enforced_by:{enforced_by}")
+        has_all_required = all(tag in existing_tags for tag in required_tags)
+        tags = list(existing_tags)
+        for tag in required_tags:
             if tag not in tags:
                 tags.append(tag)
         tags_json = json.dumps(tags)
 
         existing_retracted = row["retracted_at"] if "retracted_at" in cols else None
-        retracted_at = existing_retracted if existing_retracted else now
+        has_retracted_at = bool(
+            existing_retracted.strip()
+            if isinstance(existing_retracted, str)
+            else existing_retracted
+        )
+
+        # Identical replay on an already-graduated, already-retracted note:
+        # return persisted values cleanly without mutating timestamps or reasons.
+        if has_all_required and has_retracted_at:
+            return {
+                "id": note_id,
+                "status": "graduated",
+                "enforced_by": enforced_by,
+                "retracted_at": existing_retracted,
+            }
+
+        retracted_at = existing_retracted if has_retracted_at else now
 
         sets = ["tags = ?", "updated_at = ?"]
         params: list = [tags_json, now]
-        if "retracted_at" in cols:
-            sets.append("retracted_at = ?")
-            params.append(retracted_at)
-        if "retract_reason" in cols:
-            sets.append("retract_reason = ?")
-            params.append(reason)
+        if not has_retracted_at:
+            if "retracted_at" in cols:
+                sets.append("retracted_at = ?")
+                params.append(retracted_at)
+            if "retract_reason" in cols:
+                sets.append("retract_reason = ?")
+                params.append(reason)
+            if "retraction_reason" in cols:
+                sets.append("retraction_reason = ?")
+                params.append(reason)
         if "reviewed_at" in cols:
             sets.append("reviewed_at = ?")
             params.append(now)

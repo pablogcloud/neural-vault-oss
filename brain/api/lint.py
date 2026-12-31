@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import re
 import sqlite3
 from datetime import datetime, timezone
+from typing import Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
+from brain.access import current_employee_identity, marks_note_access, note_visible
 from brain.database import read_query
 from brain.models import VaultHealth
+from brain.note_visibility import EXPIRED_SENTINEL, resolved_valid_until
 from brain.utils.provenance import canonicalize_provenance
 from brain.utils.vector_eligibility import (
     eligibility_where_clause,
@@ -475,6 +480,155 @@ async def run_lint(req: LintRequest = LintRequest()):
     save_watermark(f"lint:{scope}", payload=dict(results))
 
     return results
+
+
+def _snapshot_parse_list(raw) -> list[str]:
+    if isinstance(raw, list):
+        return [item for item in raw if isinstance(item, str)]
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return []
+        if isinstance(parsed, list):
+            return [item for item in parsed if isinstance(item, str)]
+    return []
+
+
+def _snapshot_scope_variants(scope: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    s = (scope or "").strip().lower()
+    if not s:
+        return (), ()
+    slug_dash = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    slug_under = re.sub(r"[^a-z0-9]+", "_", s).strip("_")
+    exact_tags = tuple(dict.fromkeys(v for v in (s, slug_dash, slug_under) if v))
+    raw_vars = [
+        s,
+        s.replace("-", "_"),
+        s.replace("_", "-"),
+        s.replace("-", " "),
+        s.replace("_", " "),
+    ]
+    if slug_dash:
+        raw_vars.append(slug_dash)
+    if slug_under:
+        raw_vars.append(slug_under)
+    text_vars = tuple(dict.fromkeys(v for v in raw_vars if len(v) >= 2))
+    return exact_tags, text_vars
+
+
+def _snapshot_matches_scope(
+    note: dict, scope_spec: tuple[tuple[str, ...], tuple[str, ...]]
+) -> bool:
+    exact_tags, text_vars = scope_spec
+    if not exact_tags and not text_vars:
+        return True
+    tags = [t.lower() for t in _snapshot_parse_list(note.get("tags"))]
+    for slug in exact_tags:
+        if f"scope:{slug}" in tags or f"subject:{slug}" in tags:
+            return True
+    for variant in text_vars:
+        if any(variant in t for t in tags):
+            return True
+    watched = " ".join(_snapshot_parse_list(note.get("watched_paths")))
+    haystack = f"{note.get('title') or ''} {note.get('body') or ''} {watched}".lower()
+    return any(variant in haystack for variant in text_vars)
+
+
+@router.get("/snapshot")
+@marks_note_access
+async def lint_snapshot(
+    scope: Optional[str] = Query(default=None),
+    categories: Optional[str] = Query(default=None),
+    max_notes: int = Query(default=150, ge=1, le=500),
+    max_body_chars: int = Query(default=1200, ge=100, le=8000),
+) -> dict[str, object]:
+    """Read-only compact text snapshot of visible active notes for lint passes."""
+    from brain.utils.review_visibility import is_pending_or_rejected
+
+    scope_clean = (scope or "").strip()
+    reader = current_employee_identity()
+    if reader is not None and reader.denied:
+        return {
+            "scope": scope_clean,
+            "count": 0,
+            "truncated": False,
+            "snapshot": "",
+        }
+
+    cat_filter = {
+        c.strip().lower()
+        for c in (categories or "").split(",")
+        if c.strip()
+    }
+    scope_spec = _snapshot_scope_variants(scope_clean)
+
+    rows = None
+    for sql in (
+        "SELECT * FROM notes WHERE retracted_at IS NULL "
+        "AND COALESCE(review_status, 'approved') = 'approved' "
+        "ORDER BY updated_at DESC, id ASC",
+        "SELECT * FROM notes WHERE retracted_at IS NULL "
+        "ORDER BY updated_at DESC, id ASC",
+        "SELECT * FROM notes ORDER BY updated_at DESC, id ASC",
+    ):
+        try:
+            rows = read_query(sql)
+            break
+        except sqlite3.OperationalError:
+            continue
+    if not rows:
+        return {
+            "scope": scope_clean,
+            "count": 0,
+            "truncated": False,
+            "snapshot": "",
+        }
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    matched: list[dict] = []
+    for raw in rows:
+        note = dict(raw) if not isinstance(raw, dict) else raw
+        if note.get("retracted_at") is not None:
+            continue
+        if is_pending_or_rejected(note):
+            continue
+        until = resolved_valid_until(note.get("valid_until"), note.get("tags"))
+        if until == EXPIRED_SENTINEL or bool(until and until < today):
+            continue
+        if reader is not None and not note_visible(reader, note):
+            continue
+        if cat_filter and (note.get("category") or "").lower() not in cat_filter:
+            continue
+        if scope_clean and not _snapshot_matches_scope(note, scope_spec):
+            continue
+        matched.append(note)
+
+    matched.sort(key=lambda n: str(n.get("id") or ""))
+    matched.sort(key=lambda n: str(n.get("updated_at") or ""), reverse=True)
+
+    truncated = len(matched) > max_notes
+    selected = matched[:max_notes]
+    blocks: list[str] = []
+    for note in selected:
+        nid = note.get("id") or ""
+        category = note.get("category") or ""
+        updated_at = note.get("updated_at") or ""
+        watched_csv = ",".join(_snapshot_parse_list(note.get("watched_paths")))
+        title = note.get("title") or ""
+        body = (note.get("body") or "")[:max_body_chars]
+        blocks.append(
+            f"=== {nid} | {category} | {updated_at} | {watched_csv} ===\n"
+            f"# {title}\n"
+            f"{body}\n\n"
+        )
+
+    return {
+        "scope": scope_clean,
+        "count": len(selected),
+        "truncated": truncated,
+        "snapshot": "".join(blocks),
+    }
 
 
 # ---------------------------------------------------------------------------

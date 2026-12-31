@@ -93,6 +93,7 @@ jobs:
           node --test hooks/*.test.mjs hooks/lib/*.test.mjs
           node --check selfhost/router-bridge/router_adapter.mjs
           node --check selfhost/router-bridge/generate-mcp-config.mjs
+          node --test selfhost/router-bridge/generate-mcp-config.test.mjs
           bash -n scripts/healthcheck.sh
           bash -n selfhost/install.sh
           bash -n selfhost/setup.sh

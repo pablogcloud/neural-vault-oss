@@ -53,6 +53,13 @@ axes:
         examples:
           - "Always take an online SQLite backup before running schema migrations"
           - "Pin GitHub Actions to 40-char commit SHAs"
+      principle:
+        description: >-
+          A durable, high-signal engineering or operational principle guiding
+          planning, architecture, and review decisions.
+        examples:
+          - "Prefer narrow surgical edits over broad unverified rewrites"
+          - "Verify live behavior with automated tests and negative controls before shipping"
       preference:
         description: >-
           A standing user or team preference for tools, style, communication,

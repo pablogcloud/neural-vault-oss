@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Query
 
@@ -165,7 +166,16 @@ def _note_item(note: dict, snippet_len: int = 280) -> dict:
     }
 
 
-def _playbook_items(scope_lower: str, limit: int, reader) -> list:
+def _is_failed_path(note: dict) -> bool:
+    if (note.get("category") or "").lower() == "failed-path":
+        return True
+    tags = {t.lower() for t in _parse_tags(note.get("tags"))}
+    return "failed-path" in tags or "polarity:failed-path" in tags
+
+
+def _playbook_items(
+    scope_lower: str, limit: int, reader, include_checks: bool = False
+) -> list:
     # Playbooks have no per-employee rights columns; fail closed for non-admin
     # company employees while remaining available to personal and admin readers.
     if reader is not None and not reader.admin:
@@ -189,32 +199,45 @@ def _playbook_items(scope_lower: str, limit: int, reader) -> list:
         if isinstance(parsed, list):
             steps = [s for s in parsed if isinstance(s, str)]
         snippet = (row.get("reasoning") or " ".join(steps))[:280]
-        items.append(
-            {
-                "kind": "playbook",
-                "slug": row.get("slug"),
-                "title": row.get("title") or "",
-                "domain": row.get("domain") or "",
-                "status": row.get("status") or "",
-                "snippet": snippet,
-                "updated_at": row.get("updated_at"),
-            }
-        )
-        if len(items) >= limit:
-            break
-    return items
+        entry = {
+            "kind": "playbook",
+            "slug": row.get("slug"),
+            "title": row.get("title") or "",
+            "domain": row.get("domain") or "",
+            "status": row.get("status") or "",
+            "snippet": snippet,
+            "updated_at": row.get("updated_at"),
+        }
+        if include_checks:
+            checks = []
+            try:
+                parsed_checks = json.loads(row.get("checks_json") or "[]")
+            except (TypeError, ValueError):
+                parsed_checks = []
+            if isinstance(parsed_checks, list):
+                checks = [c for c in parsed_checks if isinstance(c, str)]
+            entry["checks"] = checks
+        items.append(entry)
+    if include_checks:
+        items.sort(key=lambda item: 0 if item.get("checks") else 1)
+    return items[:limit]
 
 
-def _build_brief(scope: str, limit: int) -> BriefResponse:
+def _build_brief(scope: str, limit: int, mode: str = "default") -> BriefResponse:
     scope = (scope or "").strip()
     scope_lower = scope.lower()
     limit = max(1, min(int(limit or 5), 20))
+    mode = mode if mode in ("default", "plan", "review") else "default"
+    planning_mode = mode in ("plan", "review")
     empty = BriefResponse(
         scope=scope,
+        mode=mode,
+        principles=[],
         preferences_and_rules=[],
         procedures_and_playbooks=[],
         active_handoffs=[],
         solved_problems=[],
+        applicable_skills=[],
     )
     reader = current_employee_identity()
     if reader is not None and reader.denied:
@@ -223,7 +246,17 @@ def _build_brief(scope: str, limit: int) -> BriefResponse:
     now = datetime.now(timezone.utc)
     today = now.date().isoformat()
     notes = _fetch_by_categories(
-        ["preference", "lesson", "procedure", "handoff", "problem", "skill", "solution"]
+        [
+            "preference",
+            "lesson",
+            "procedure",
+            "handoff",
+            "problem",
+            "skill",
+            "solution",
+            "principle",
+            "failed-path",
+        ]
     )
     notes = [n for n in notes if _visible(reader, n)]
     hub_ids = _hub_ids(scope, scope_lower, reader)
@@ -237,7 +270,25 @@ def _build_brief(scope: str, limit: int) -> BriefResponse:
     def scoped(note):
         return _scope_match(note, scope_lower, hub_ids, applies_to)
 
+    # 0. Principles: active, visible, non-expired principle notes (scoped first,
+    # then global active principles).
+    principle_notes = [
+        n
+        for n in notes
+        if n.get("category") == "principle" and not _expired(n, today)
+    ]
+    scoped_principles = [n for n in principle_notes if scoped(n)]
+    scoped_principle_ids = {n.get("id") for n in scoped_principles}
+    other_principles = [
+        n for n in principle_notes if n.get("id") not in scoped_principle_ids
+    ]
+    principle_cap = max(limit, 16) if planning_mode else limit
+    principles = [
+        _note_item(n) for n in (scoped_principles + other_principles)[:principle_cap]
+    ]
+
     # 1. Preferences and rules: scoped, then global standing preferences.
+    # In plan/review mode, surface scoped failed-path gotchas ahead of global preferences.
     pref_lesson = [n for n in notes if n.get("category") in ("preference", "lesson")]
     scoped_pref = [n for n in pref_lesson if scoped(n)]
     scoped_ids = {n.get("id") for n in scoped_pref}
@@ -246,10 +297,28 @@ def _build_brief(scope: str, limit: int) -> BriefResponse:
         for n in pref_lesson
         if n.get("category") == "preference" and n.get("id") not in scoped_ids
     ]
-    preferences = [_note_item(n) for n in (scoped_pref + global_pref)[:limit]]
+    if planning_mode:
+        scoped_failed = [
+            n
+            for n in notes
+            if _is_failed_path(n) and scoped(n) and not _expired(n, today)
+        ]
+        ordered_prefs = []
+        seen_pref_ids: set = set()
+        for n in scoped_failed + scoped_pref + global_pref:
+            nid = n.get("id")
+            if nid in seen_pref_ids:
+                continue
+            seen_pref_ids.add(nid)
+            ordered_prefs.append(n)
+        preferences = [_note_item(n) for n in ordered_prefs[:limit]]
+    else:
+        preferences = [_note_item(n) for n in (scoped_pref + global_pref)[:limit]]
 
     # 2. Procedures and playbooks.
-    procedures = _playbook_items(scope_lower, limit, reader)
+    procedures = _playbook_items(
+        scope_lower, limit, reader, include_checks=planning_mode
+    )
     if len(procedures) < limit:
         for note in notes:
             if note.get("category") == "procedure" and scoped(note):
@@ -272,6 +341,7 @@ def _build_brief(scope: str, limit: int) -> BriefResponse:
             break
 
     # 4. Solved problems: scoped problems with active solution_to links.
+    # In plan/review mode, also append unresolved scoped failed-path / problem gotchas.
     solution_map: dict = {}
     for edge in _links("solution_to"):
         src, tgt = edge.get("source_id"), edge.get("target_id")
@@ -281,6 +351,7 @@ def _build_brief(scope: str, limit: int) -> BriefResponse:
     solution_ids = sorted({oid for ids in solution_map.values() for oid in ids})
     solution_meta = _fetch_by_ids(solution_ids)
     solved = []
+    solved_ids: set = set()
     for note in notes:
         if note.get("category") != "problem" or not scoped(note) or _expired(note, today):
             continue
@@ -304,8 +375,24 @@ def _build_brief(scope: str, limit: int) -> BriefResponse:
         item = _note_item(note)
         item["solutions"] = linked
         solved.append(item)
+        solved_ids.add(note.get("id"))
         if len(solved) >= limit:
             break
+
+    if planning_mode and len(solved) < limit:
+        for note in notes:
+            nid = note.get("id")
+            if nid in solved_ids or not scoped(note) or _expired(note, today):
+                continue
+            if not (note.get("category") == "problem" or _is_failed_path(note)):
+                continue
+            item = _note_item(note)
+            item["solutions"] = []
+            item["gotcha"] = True
+            solved.append(item)
+            solved_ids.add(nid)
+            if len(solved) >= limit:
+                break
 
     # 5. Applicable skills: scoped skill notes, or skills linked via
     # applies_to to any scoped problem/solution note.
@@ -331,6 +418,8 @@ def _build_brief(scope: str, limit: int) -> BriefResponse:
 
     return BriefResponse(
         scope=scope,
+        mode=mode,
+        principles=principles,
         preferences_and_rules=preferences,
         procedures_and_playbooks=procedures,
         active_handoffs=handoffs,
@@ -343,13 +432,15 @@ def _build_brief(scope: str, limit: int) -> BriefResponse:
 @router.post("/")
 @marks_note_access
 async def post_brief(req: BriefRequest) -> BriefResponse:
-    return _build_brief(req.scope, req.limit)
+    return _build_brief(req.scope, req.limit, mode=req.mode)
 
 
 @router.get("")
 @router.get("/")
 @marks_note_access
 async def get_brief(
-    scope: str = Query(...), limit: int = Query(5)
+    scope: str = Query(...),
+    limit: int = Query(5),
+    mode: Literal["default", "plan", "review"] = Query("default"),
 ) -> BriefResponse:
-    return _build_brief(scope, limit)
+    return _build_brief(scope, limit, mode=mode)

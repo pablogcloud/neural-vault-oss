@@ -85,6 +85,8 @@ class SessionStart(BaseModel):
     source: str = ""
     # Company mode only. Must match the profile employee_email when set.
     confirm_email: Optional[str] = None
+    # Optional scope for additive scoped_index context bundle.
+    scope: Optional[str] = None
 
 
 class SessionArtifact(BaseModel):
@@ -335,6 +337,7 @@ class SearchResult(BaseModel):
 class BriefRequest(BaseModel):
     scope: str
     limit: int = 5
+    mode: Literal["default", "plan", "review"] = "default"
 
 
 class BriefResponse(BaseModel):
@@ -344,6 +347,18 @@ class BriefResponse(BaseModel):
     active_handoffs: List[Dict[str, Any]] = []
     solved_problems: List[Dict[str, Any]] = []
     applicable_skills: List[Dict[str, Any]] = []
+    mode: Optional[Literal["default", "plan", "review"]] = None
+    principles: List[Dict[str, Any]] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _serialize_brief(self, handler, _info):
+        data = handler(self)
+        is_default_mode = data.get("mode") in (None, "default")
+        if is_default_mode:
+            data.pop("mode", None)
+        if not data.get("principles") and is_default_mode:
+            data.pop("principles", None)
+        return data
 
 
 class SearchResponseV2(BaseModel):

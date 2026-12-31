@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+import os
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -31,6 +33,7 @@ from brain.portal_contract import (
 from brain.utils.secret_scan import credential_value, find_secrets
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+graduate_router = APIRouter(prefix="/admin", tags=["admin"])
 
 
 _DECISION_SHA = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -724,3 +727,116 @@ async def redact_notes(body: RedactRequest, request: Request):
                 (body.note_id, rule, digest, reason, now),
             )
     return {"note_id": body.note_id, "redacted": len(audits)}
+
+
+class GraduateRequest(BaseModel):
+    enforced_by: str
+    reason: Optional[str] = None
+    reviewed_by: Optional[str] = None
+
+
+def _require_graduate_access(request: Request) -> None:
+    from brain.auth_company import (
+        company_vault_enabled,
+        enforce_company_admin_here,
+        extract_bearer,
+        require_admin,
+        secrets_equal,
+    )
+
+    if company_vault_enabled():
+        enforce_company_admin_here()
+        require_admin(request)
+        return
+    expected = (
+        os.environ.get("VAULT_API_TOKEN")
+        or os.environ.get("NEURAL_VAULT_API_TOKEN")
+        or ""
+    ).strip()
+    if expected:
+        provided = extract_bearer(request.headers.get("authorization"))
+        if not provided or not secrets_equal(provided, expected):
+            raise HTTPException(status_code=401, detail="unauthorized")
+
+
+def _parse_note_tags(raw) -> List[str]:
+    if isinstance(raw, list):
+        return [item for item in raw if isinstance(item, str)]
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return []
+        if isinstance(parsed, list):
+            return [item for item in parsed if isinstance(item, str)]
+    return []
+
+
+@graduate_router.post("/notes/{note_id}/graduate")
+async def graduate_note(note_id: str, body: GraduateRequest, request: Request):
+    """Graduate a note into enforcement, hiding it from active recall reads."""
+    _require_graduate_access(request)
+    enforced_by = (body.enforced_by or "").strip()
+    if not enforced_by:
+        raise HTTPException(status_code=400, detail="enforced_by required")
+
+    now = datetime.now(timezone.utc).isoformat()
+    reason = (body.reason or "").strip() or f"graduated:{enforced_by}"
+    reviewed_by = (body.reviewed_by or "").strip()
+
+    with transaction(immediate=True) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="note not found")
+
+        cols = {
+            r[1] for r in conn.execute("PRAGMA table_info(notes)").fetchall()
+        }
+        tags = _parse_note_tags(row["tags"] if "tags" in cols else "[]")
+        for tag in ("lifecycle:graduated", f"enforced_by:{enforced_by}"):
+            if tag not in tags:
+                tags.append(tag)
+        tags_json = json.dumps(tags)
+
+        existing_retracted = row["retracted_at"] if "retracted_at" in cols else None
+        retracted_at = existing_retracted if existing_retracted else now
+
+        sets = ["tags = ?", "updated_at = ?"]
+        params: list = [tags_json, now]
+        if "retracted_at" in cols:
+            sets.append("retracted_at = ?")
+            params.append(retracted_at)
+        if "retract_reason" in cols:
+            sets.append("retract_reason = ?")
+            params.append(reason)
+        if "reviewed_at" in cols:
+            sets.append("reviewed_at = ?")
+            params.append(now)
+        if "reviewed_by" in cols and reviewed_by:
+            sets.append("reviewed_by = ?")
+            params.append(reviewed_by)
+
+        if "review_status" in cols:
+            try:
+                conn.execute(
+                    f"UPDATE notes SET {', '.join(sets + ['review_status = ?'])} WHERE id = ?",
+                    tuple(params + ["graduated", note_id]),
+                )
+            except sqlite3.IntegrityError:
+                conn.execute(
+                    f"UPDATE notes SET {', '.join(sets)} WHERE id = ?",
+                    tuple(params + [note_id]),
+                )
+        else:
+            conn.execute(
+                f"UPDATE notes SET {', '.join(sets)} WHERE id = ?",
+                tuple(params + [note_id]),
+            )
+
+    return {
+        "id": note_id,
+        "status": "graduated",
+        "enforced_by": enforced_by,
+        "retracted_at": retracted_at,
+    }

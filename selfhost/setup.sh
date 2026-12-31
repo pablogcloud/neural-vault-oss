@@ -14,7 +14,7 @@ for arg in "$@"; do
         exit 2
       fi
       profile=$arg ;;
-    --non-interactive|--review-mode|--skip-agents|--hourly-learning|--no-hourly-learning) ;;
+    --non-interactive|--review-mode|--seed|--skip-agents|--hourly-learning|--no-hourly-learning) ;;
     --help|-h) exec python3 "$here/../scripts/setup_vault.py" --help ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac

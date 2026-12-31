@@ -607,3 +607,200 @@ async def list_skills(
 @marks_note_access
 async def match_skills(req: SkillsMatchRequest) -> dict:
     return _build_skills_match(req.query, req.problem_note_id, req.limit)
+
+
+_AUDIT_CATEGORIES = frozenset({"rule", "skill", "principle", "preference", "lesson"})
+_POS_DIRECTIVE_RE = re.compile(r"\b(?:always|must|require|prefer|enable|enforce)\b")
+_NEG_DIRECTIVE_RE = re.compile(r"\b(?:never|do not|don't|avoid|forbid|disable|prohibit)\b")
+_NEGATED_POS_RE = re.compile(
+    r"\b(?:never|do not|don't|avoid|forbid|prohibit)\s+(?:to\s+)?(?:always|must|require|prefer|enable|enforce)\b"
+)
+_AUDIT_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
+        "have", "has", "had", "will", "would", "should", "could", "can", "may",
+        "might", "into", "over", "under", "about", "after", "before", "when",
+        "where", "while", "only", "also", "then", "than", "them", "they", "their",
+        "there", "here", "what", "which", "who", "whom", "your", "our", "all",
+        "any", "each", "more", "most", "other", "some", "such", "own", "same",
+        "too", "very", "just", "use", "used", "using", "make", "made", "keep",
+        "run", "set", "get", "add", "put", "via", "per", "not", "yes", "non",
+        "always", "must", "require", "requires", "required", "prefer", "prefers",
+        "preferred", "enable", "enabled", "enforce", "enforced", "never", "do",
+        "don", "dont", "avoid", "forbid", "disable", "disabled", "prohibit",
+        "skill", "rule", "note", "lesson", "preference", "principle", "description",
+        "trigger",
+    }
+)
+
+
+def _full_description(note: dict) -> str:
+    body = note.get("body") or ""
+    lines = body.splitlines()
+    for line in lines:
+        stripped = line.strip()
+        for prefix in ("Trigger/Description:", "Description:", "description:"):
+            if stripped.startswith(prefix):
+                return stripped.split(":", 1)[1].strip()
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            return stripped
+    return ""
+
+
+def _domain_tokens(note: dict) -> set[str]:
+    text = f"{note.get('title') or ''} {note.get('body') or ''}".lower()
+    return {t for t in _TOKEN_RE.findall(text) if t not in _AUDIT_STOPWORDS}
+
+
+def _directive_polarity(note: dict) -> Optional[str]:
+    text = f"{note.get('title') or ''} {note.get('body') or ''}".lower()
+    has_neg = bool(_NEG_DIRECTIVE_RE.search(text))
+    cleaned_for_pos = _NEGATED_POS_RE.sub(" ", text)
+    has_pos = bool(_POS_DIRECTIVE_RE.search(cleaned_for_pos))
+    if has_pos and not has_neg:
+        return "pos"
+    if has_neg and not has_pos:
+        return "neg"
+    return None
+
+
+@router.get("/audit")
+@marks_note_access
+async def agent_config_audit(
+    max_description_chars: int = Query(default=220, ge=40, le=2000),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict:
+    """Audit visible skills for bloated descriptions and note tensions."""
+    reader = _reader()
+    if _denied(reader):
+        return {
+            "bloated_descriptions": [],
+            "potential_tensions": [],
+            "summary": {
+                "skills_audited": 0,
+                "bloated_count": 0,
+                "tension_count": 0,
+            },
+        }
+
+    visible_notes = [n for n in _all_notes() if _visible(reader, n)]
+    visible_by_id = {n["id"]: n for n in visible_notes if n.get("id")}
+
+    skills = [
+        n for n in visible_notes if (n.get("category") or "").lower() == "skill"
+    ]
+    bloated: list[dict] = []
+    for note in skills:
+        desc = _full_description(note)
+        if len(desc) > max_description_chars:
+            bloated.append(
+                {
+                    "note_id": note.get("id"),
+                    "slug": _slug(note),
+                    "title": note.get("title") or "",
+                    "rel_path": _rel_path(note),
+                    "description_chars": len(desc),
+                    "max_description_chars": max_description_chars,
+                    "excerpt": desc[:200],
+                }
+            )
+    bloated.sort(key=lambda item: (-item["description_chars"], str(item["note_id"] or "")))
+
+    tensions_by_pair: dict[tuple[str, str], dict] = {}
+
+    # 1. Explicit contradicts links between visible notes.
+    try:
+        edges = read_query(
+            "SELECT source_id, target_id FROM links WHERE relation = 'contradicts'"
+        )
+    except Exception:  # noqa: BLE001 — minimal DBs degrade gracefully
+        edges = []
+    for edge in edges or []:
+        src = edge.get("source_id")
+        tgt = edge.get("target_id")
+        if not src or not tgt or src == tgt:
+            continue
+        if src not in visible_by_id or tgt not in visible_by_id:
+            continue
+        a_id, b_id = (src, tgt) if src < tgt else (tgt, src)
+        pair = (a_id, b_id)
+        if pair not in tensions_by_pair:
+            note_a = visible_by_id[a_id]
+            note_b = visible_by_id[b_id]
+            tensions_by_pair[pair] = {
+                "note_a": a_id,
+                "note_b": b_id,
+                "title_a": note_a.get("title") or "",
+                "title_b": note_b.get("title") or "",
+                "reason": "explicit_contradicts_link",
+                "shared_tokens": [],
+                "overlap": 1.0,
+            }
+
+    # 2. Opposing directive polarity across rule/skill/principle/preference/lesson notes.
+    audit_pool = [
+        n
+        for n in visible_notes
+        if n.get("id") and (n.get("category") or "").lower() in _AUDIT_CATEGORIES
+    ]
+    prepared = []
+    for note in audit_pool:
+        pol = _directive_polarity(note)
+        if pol is None:
+            continue
+        toks = _domain_tokens(note)
+        if len(toks) < 2:
+            continue
+        prepared.append((note, pol, toks))
+
+    for i in range(len(prepared)):
+        note_i, pol_i, toks_i = prepared[i]
+        id_i = note_i["id"]
+        for j in range(i + 1, len(prepared)):
+            note_j, pol_j, toks_j = prepared[j]
+            if pol_i == pol_j:
+                continue
+            id_j = note_j["id"]
+            a_id, b_id = (id_i, id_j) if id_i < id_j else (id_j, id_i)
+            pair = (a_id, b_id)
+            if pair in tensions_by_pair:
+                continue
+            shared = toks_i & toks_j
+            if len(shared) < 2:
+                continue
+            min_overlap = len(shared) / min(len(toks_i), len(toks_j))
+            jaccard = len(shared) / len(toks_i | toks_j)
+            if max(jaccard, min_overlap) < 0.35:
+                continue
+            note_a = visible_by_id[a_id]
+            note_b = visible_by_id[b_id]
+            tensions_by_pair[pair] = {
+                "note_a": a_id,
+                "note_b": b_id,
+                "title_a": note_a.get("title") or "",
+                "title_b": note_b.get("title") or "",
+                "reason": "opposing_directives",
+                "shared_tokens": sorted(shared)[:10],
+                "overlap": round(max(jaccard, min_overlap), 3),
+            }
+
+    tensions = sorted(
+        tensions_by_pair.values(),
+        key=lambda item: (
+            0 if item["reason"] == "explicit_contradicts_link" else 1,
+            str(item["note_a"]),
+            str(item["note_b"]),
+        ),
+    )
+
+    return {
+        "bloated_descriptions": bloated[:limit],
+        "potential_tensions": tensions[:limit],
+        "summary": {
+            "skills_audited": len(skills),
+            "bloated_count": len(bloated),
+            "tension_count": len(tensions),
+        },
+    }

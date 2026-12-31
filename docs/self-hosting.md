@@ -21,6 +21,7 @@ Use a disk that supports SQLite locking. Keep one writer service per data direct
 | `--tls` | `-Tls` | HTTPS for remote agents. |
 | `--viewer` | `-Viewer` | HTTPS, browser login and review panel. |
 | `--review-mode` | `-ReviewMode` | Queue proposed notes. A repeat run keeps an existing review setting. |
+| `--seed` | `-Seed` | Seed starter engineering principles (`vault seed --pack engineering-principles`) after healthcheck passes. |
 | `--hourly-learning` | `-HourlyLearning` | Audit closed personal sessions and feedback on the Vault host every hour. |
 | `--no-hourly-learning` | `-NoHourlyLearning` | Turn off scheduled audits and keep previous decisions. |
 | `--no-start` | `-NoStart` | Prepare files without starting Docker. `--skip-docker-check` and `-SkipDockerCheck` also select offline setup. |
@@ -122,6 +123,21 @@ Set these variables in `selfhost/.env`. Exported shell variables take precedence
 | `JEV_REMOTE_ENABLED` and `JEV_API_KEY` | Optional remote categorization settings. Leave unset unless you chose that service. |
 
 Server-side inference and workstation subscription routing have separate settings. Enabling remote inference can send note content to that provider. Read [organization mode](organization-mode.md) for separate deployment requirements. A personal token is not a multi-user permission system.
+
+## Day-1 bootstrap and cognitive loop
+
+After the stack is healthy, you can seed starter principles, extract local transcripts offline, and install the cognitive-loop skills and repo-scoped session hooks:
+
+```sh
+sh selfhost/setup.sh --viewer --seed
+# or directly:
+python3 bin/vault seed --pack engineering-principles
+python3 bin/vault ruminate <transcripts-dir> <batches-dir>
+node selfhost/router-bridge/generate-mcp-config.mjs --install-skills ~/.claude/skills
+node selfhost/router-bridge/generate-mcp-config.mjs --install-hooks /path/to/your-repo
+python3 bin/vault graduate <note_id> --enforced-by <ref>
+python3 bin/vault export --obsidian <dir>
+```
 
 ## Backup and restore
 

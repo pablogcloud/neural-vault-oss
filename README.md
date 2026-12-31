@@ -150,6 +150,24 @@ python3 bin/vault learning digest
 
 The manual run retries pending uploads from this device and audits the server once. It leaves the schedule unchanged. See [the recording example, privacy controls and review workflow](docs/learning.md) before adding real session data.
 
+## Cognitive loop and starter principles
+
+Install the portable workflow skills (`vault-reflect`, `vault-ruminate`, `vault-meditate`, `vault-plan`, `vault-review`) and optional repo-scoped session hooks:
+
+```sh
+node selfhost/router-bridge/generate-mcp-config.mjs --install-skills ~/.claude/skills
+node selfhost/router-bridge/generate-mcp-config.mjs --install-hooks /path/to/your-repo
+```
+
+Seed starter engineering principles during setup (`--seed` / `-Seed`) or afterward, mine local transcripts offline, graduate enforced rules, and export readable notes to Obsidian-compatible markdown:
+
+```sh
+python3 bin/vault seed --pack engineering-principles
+python3 bin/vault ruminate <transcripts-dir> <batches-dir>
+python3 bin/vault graduate <note_id> --enforced-by <ref>
+python3 bin/vault export --obsidian ./vault-export
+```
+
 ## Link subscriptions and choose models
 
 Interactive setup and `vault init` offer this step. Skip it on a server that does not run your agents. You can return at any time.

@@ -18,11 +18,14 @@ import json
 import os
 import re
 import socket
+import sqlite3
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
 SECRETS_PATH = os.path.expanduser(
@@ -1099,6 +1102,846 @@ def cmd_doctor(args, cfg):
 
 
 # ---------------------------------------------------------------------------
+# Knowledge lifecycle, export, seed, and offline extraction
+# ---------------------------------------------------------------------------
+
+
+def cmd_graduate(args, cfg):
+    """POST /admin/notes/{id}/graduate -- mark a note as enforced elsewhere."""
+    payload = {"enforced_by": args.enforced_by}
+    if args.reason:
+        payload["reason"] = args.reason
+    if args.reviewed_by:
+        payload["reviewed_by"] = args.reviewed_by
+    result = api_post(
+        cfg,
+        f"/admin/notes/{quote(args.note_id, safe='')}/graduate",
+        payload,
+        idempotent=True,
+    )
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_snapshot(args, cfg):
+    """GET /lint/snapshot -- fetch a bounded vault snapshot for review or lint."""
+    params = {}
+    if args.scope is not None:
+        params["scope"] = args.scope
+    if args.categories is not None:
+        params["categories"] = args.categories
+    if args.max_notes is not None:
+        params["max_notes"] = args.max_notes
+    if args.max_body_chars is not None:
+        params["max_body_chars"] = args.max_body_chars
+    result = api_get(cfg, "/lint/snapshot", params=params or None)
+    if args.out:
+        parent = os.path.dirname(args.out)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        payload_text = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+        fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+        except Exception:
+            os.close(fd)
+            raise
+        with handle:
+            handle.write(payload_text)
+        if os.name != "nt":
+            try:
+                os.chmod(args.out, 0o600)
+            except OSError:
+                pass
+        count = (
+            result["count"]
+            if isinstance(result, dict) and isinstance(result.get("count"), int)
+            else (len(result.get("notes", [])) if isinstance(result, dict) else 0)
+        )
+        print(json.dumps({"out": args.out, "notes": count}, indent=2, ensure_ascii=False))
+        return
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def _parse_tags_list(raw) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, list):
+        return [str(t).strip() for t in raw if str(t).strip()]
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return []
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, list):
+                return [str(t).strip() for t in parsed if str(t).strip()]
+        except json.JSONDecodeError:
+            pass
+        return [t.strip() for t in text.split(",") if t.strip()]
+    return []
+
+
+def _is_nonempty_text(value) -> bool:
+    return value is not None and bool(str(value).strip())
+
+
+def _is_note_excluded(note: dict) -> bool:
+    """Return True for retracted, unapproved, or graduated notes."""
+    if _is_nonempty_text(note.get("retracted_at")):
+        return True
+    review_status = note.get("review_status")
+    if _is_nonempty_text(review_status) and str(review_status).strip().lower() != "approved":
+        return True
+    if _is_nonempty_text(note.get("graduated_at")):
+        return True
+    if _is_nonempty_text(note.get("enforced_by")):
+        return True
+    for tag in _parse_tags_list(note.get("tags")):
+        low = tag.lower()
+        if low in ("graduated", "status:graduated", "lifecycle:graduated") or low.startswith("enforced_by:"):
+            return True
+    return False
+
+
+def _matches_scope(note: dict, scope: str) -> bool:
+    needle = scope.lower()
+    if needle in str(note.get("title") or "").lower():
+        return True
+    if needle in str(note.get("body") or "").lower():
+        return True
+    for tag in _parse_tags_list(note.get("tags")):
+        if needle in tag.lower():
+            return True
+    return False
+
+
+def _safe_path_segment(raw: str, fallback: str = "uncategorized") -> str:
+    cleaned = re.sub(r"[^a-z0-9_-]+", "-", (raw or "").lower()).strip("-_.")
+    return cleaned or fallback
+
+
+def _export_slug(note_id: str, title: str, used_slugs: set[str]) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")
+    if not base:
+        base = re.sub(r"[^a-z0-9]+", "-", (note_id or "").lower()).strip("-")
+    if not base:
+        base = "note"
+    base = base[:80].rstrip("-") or "note"
+    candidate = base
+    if candidate in used_slugs:
+        suffix = hashlib.sha256(str(note_id).encode("utf-8")).hexdigest()[:6]
+        candidate = f"{base}-{suffix}"
+    idx = 2
+    while candidate in used_slugs:
+        suffix = hashlib.sha256(str(note_id).encode("utf-8")).hexdigest()[:6]
+        candidate = f"{base}-{suffix}-{idx}"
+        idx += 1
+    used_slugs.add(candidate)
+    return candidate
+
+
+def _yaml_value(value) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _first_summary_line(body: str, max_len: int = 200) -> str:
+    for line in (body or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        stripped = re.sub(r"^#+\s*", "", stripped).strip()
+        if not stripped:
+            continue
+        if len(stripped) > max_len:
+            return stripped[: max_len - 3].rstrip() + "..."
+        return stripped
+    return ""
+
+
+def _load_export_from_sqlite(
+    db_path: str,
+    *,
+    scope: str | None = None,
+    category: str | None = None,
+    limit: int | None = None,
+) -> tuple[list[dict], list[dict]]:
+    path = Path(db_path)
+    if not path.is_file():
+        raise VaultError(f"SQLite database not found: {db_path}")
+    uri = path.resolve().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        col_rows = conn.execute("PRAGMA table_info(notes)").fetchall()
+        cols = {row["name"] for row in col_rows}
+        if not cols:
+            raise VaultError(f"SQLite database has no 'notes' table: {db_path}")
+        wanted = [
+            "id",
+            "title",
+            "body",
+            "category",
+            "tags",
+            "provenance",
+            "created_at",
+            "updated_at",
+            "retracted_at",
+            "review_status",
+            "graduated_at",
+            "enforced_by",
+        ]
+        select_cols = [c for c in wanted if c in cols]
+        clauses = []
+        params: list = []
+        if "retracted_at" in cols:
+            clauses.append("(retracted_at IS NULL OR trim(retracted_at) = '')")
+        if "review_status" in cols:
+            clauses.append("COALESCE(review_status, 'approved') = 'approved'")
+        if "graduated_at" in cols:
+            clauses.append("(graduated_at IS NULL OR trim(graduated_at) = '')")
+        if "enforced_by" in cols:
+            clauses.append("(enforced_by IS NULL OR trim(enforced_by) = '')")
+        if category is not None and "category" in cols:
+            clauses.append("category = ?")
+            params.append(category)
+
+        sql = f"SELECT {', '.join(select_cols)} FROM notes"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        if "updated_at" in cols:
+            sql += " ORDER BY updated_at DESC, id ASC"
+        else:
+            sql += " ORDER BY id ASC"
+
+        raw_rows = conn.execute(sql, params).fetchall()
+        notes: list[dict] = []
+        for row in raw_rows:
+            note = dict(row)
+            if _is_note_excluded(note):
+                continue
+            if category is not None and "category" not in cols and note.get("category") != category:
+                continue
+            if scope and not _matches_scope(note, scope):
+                continue
+            notes.append(note)
+            if limit is not None and limit >= 0 and len(notes) >= limit:
+                break
+
+        links: list[dict] = []
+        has_links = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='links'"
+        ).fetchone()
+        if has_links and notes:
+            link_cols = {r["name"] for r in conn.execute("PRAGMA table_info(links)").fetchall()}
+            if "source_id" in link_cols and "target_id" in link_cols:
+                rel_expr = "relation" if "relation" in link_cols else "'related_to' AS relation"
+                exported_ids = {str(n["id"]) for n in notes if n.get("id") is not None}
+                for lrow in conn.execute(f"SELECT source_id, target_id, {rel_expr} FROM links").fetchall():
+                    src = str(lrow["source_id"])
+                    dst = str(lrow["target_id"])
+                    if src in exported_ids and dst in exported_ids and src != dst:
+                        links.append({
+                            "source_id": src,
+                            "target_id": dst,
+                            "relation": str(lrow["relation"] or "related_to"),
+                        })
+        return notes, links
+    except sqlite3.Error as exc:
+        raise VaultError(f"SQLite read error: {exc}") from None
+    finally:
+        conn.close()
+
+
+_SNAPSHOT_HEADER_RE = re.compile(
+    r"^===\s*(?P<id>[^|\n]*?)\s*\|\s*(?P<category>[^|\n]*?)\s*\|\s*(?P<updated_at>[^|\n]*?)\s*\|\s*(?P<watched>[^\n]*?)\s*===\s*$",
+    re.MULTILINE,
+)
+
+_EXPORT_FALLBACK_CATEGORIES = [
+    "principle",
+    "lesson",
+    "solution",
+    "problem",
+    "decision",
+    "procedure",
+    "preference",
+    "finding",
+    "implementation",
+    "reference",
+    "plan",
+    "tool",
+    "skill",
+    "entity",
+    "insight",
+    *FALLBACK_CATEGORIES,
+]
+
+
+def _parse_snapshot_text(snapshot_text: str) -> list[dict]:
+    """Parse `/lint/snapshot` text blocks into note dicts."""
+    matches = list(_SNAPSHOT_HEADER_RE.finditer(snapshot_text or ""))
+    notes: list[dict] = []
+    for idx, match in enumerate(matches):
+        start = match.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(snapshot_text)
+        chunk = snapshot_text[start:end].lstrip("\r\n")
+        title = ""
+        body = chunk.rstrip()
+        if chunk.startswith("# "):
+            first_nl = chunk.find("\n")
+            if first_nl == -1:
+                title = chunk[2:].strip()
+                body = ""
+            else:
+                title = chunk[2:first_nl].strip()
+                body = chunk[first_nl + 1 :].rstrip()
+        note_id = match.group("id").strip()
+        if not note_id:
+            continue
+        notes.append({
+            "id": note_id,
+            "category": match.group("category").strip() or "uncategorized",
+            "updated_at": match.group("updated_at").strip(),
+            "title": title or note_id,
+            "body": body,
+            "tags": [],
+        })
+    return notes
+
+
+_EXPORT_MANIFEST_NAME = ".vault-export-manifest.json"
+
+
+def _load_export_from_api(
+    cfg: dict,
+    *,
+    scope: str | None = None,
+    category: str | None = None,
+    limit: int | None = None,
+) -> tuple[list[dict], list[dict], bool, list[str]]:
+    max_notes = min(500, limit) if (limit is not None and limit > 0) else 500
+    params: dict = {
+        "max_notes": max_notes,
+        "max_body_chars": 8000,
+    }
+    if scope:
+        params["scope"] = scope
+    if category:
+        params["categories"] = category
+
+    raw_notes: list[dict] = []
+    raw_links: list[dict] = []
+    warnings: list[str] = []
+    truncated = False
+    server_scoped = False
+    try:
+        snap = api_get(cfg, "/lint/snapshot", params=params)
+        server_scoped = bool(scope)
+        if isinstance(snap, dict):
+            if snap.get("truncated"):
+                truncated = True
+                warnings.append(
+                    f"Snapshot response was truncated at max_notes={max_notes}; some notes were omitted."
+                )
+            if isinstance(snap.get("notes"), list):
+                raw_notes = [n for n in snap.get("notes", []) if isinstance(n, dict)]
+            elif isinstance(snap.get("snapshot"), str):
+                raw_notes = _parse_snapshot_text(snap["snapshot"])
+                warnings.append(
+                    "Using /lint/snapshot text fallback: tags, links, and created_at metadata are omitted."
+                )
+            raw_links = [lk for lk in snap.get("links", []) if isinstance(lk, dict)]
+        elif isinstance(snap, list):
+            raw_notes = [n for n in snap if isinstance(n, dict)]
+    except VaultError as exc:
+        if exc.status_code not in (404, 405):
+            raise
+        server_scoped = False
+        categories = [category] if category else _EXPORT_FALLBACK_CATEGORIES
+        for cat in categories:
+            page = api_get(
+                cfg,
+                "/memory/notes-by-category",
+                {"category": cat, "include_body": True, "limit": max_notes},
+            )
+            if isinstance(page, dict):
+                raw_notes.extend(n for n in page.get("notes", []) if isinstance(n, dict))
+
+    notes: list[dict] = []
+    for note in raw_notes:
+        if _is_note_excluded(note):
+            continue
+        if category is not None and str(note.get("category") or "") != category:
+            continue
+        if scope and not server_scoped and not _matches_scope(note, scope):
+            continue
+        notes.append(note)
+        note_links = note.get("links")
+        if isinstance(note_links, list):
+            nid = str(note.get("id") or "")
+            for lk in note_links:
+                if not isinstance(lk, dict):
+                    continue
+                src = str(lk.get("source_id") or nid)
+                dst = str(lk.get("target_id") or "")
+                if src and dst and src != dst:
+                    raw_links.append({
+                        "source_id": src,
+                        "target_id": dst,
+                        "relation": str(lk.get("relation") or "related_to"),
+                    })
+        if limit is not None and limit >= 0 and len(notes) >= limit:
+            break
+
+    body_truncated_count = sum(
+        1 for n in notes if len(str(n.get("body") or "")) >= 8000
+    )
+    if body_truncated_count:
+        truncated = True
+        warnings.append(
+            f"{body_truncated_count} exported note body/bodies reached 8000 characters and may be truncated."
+        )
+
+    exported_ids = {str(n["id"]) for n in notes if n.get("id") is not None}
+    links = [
+        {
+            "source_id": str(lk.get("source_id") or ""),
+            "target_id": str(lk.get("target_id") or ""),
+            "relation": str(lk.get("relation") or "related_to"),
+        }
+        for lk in raw_links
+        if str(lk.get("source_id") or "") in exported_ids
+        and str(lk.get("target_id") or "") in exported_ids
+        and str(lk.get("source_id") or "") != str(lk.get("target_id") or "")
+    ]
+    return notes, links, truncated, warnings
+
+
+def _read_export_manifest(manifest_path: Path) -> list[str]:
+    if not manifest_path.is_file():
+        return []
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return []
+    if isinstance(data, dict) and isinstance(data.get("files"), list):
+        return [item for item in data["files"] if isinstance(item, str)]
+    if isinstance(data, list):
+        return [item for item in data if isinstance(item, str)]
+    return []
+
+
+def _prune_stale_exports(out_dir: Path, previous_files: list[str], current_files: set[str]) -> list[str]:
+    out_root = out_dir.resolve()
+    removed: list[str] = []
+    for rel in previous_files:
+        norm_rel = rel.replace("\\", "/").lstrip("/")
+        if norm_rel in current_files or not norm_rel.lower().endswith(".md"):
+            continue
+        if Path(rel).is_absolute():
+            continue
+        candidate = out_dir / rel
+        try:
+            resolved = candidate.resolve()
+            if not resolved.is_relative_to(out_root) or resolved == out_root:
+                continue
+        except (OSError, ValueError):
+            continue
+        if resolved.is_file():
+            try:
+                resolved.unlink()
+                removed.append(norm_rel)
+            except OSError:
+                continue
+            parent = resolved.parent
+            while parent != out_root and parent.is_relative_to(out_root):
+                try:
+                    parent.rmdir()
+                except OSError:
+                    break
+                parent = parent.parent
+    return removed
+
+
+def cmd_export(args, cfg):
+    """Export approved, non-retracted, non-graduated notes as Obsidian markdown."""
+    if args.db:
+        notes, links = _load_export_from_sqlite(
+            args.db,
+            scope=args.scope,
+            category=args.category,
+            limit=args.limit,
+        )
+        truncated = False
+        warnings: list[str] = []
+    else:
+        notes, links, truncated, warnings = _load_export_from_api(
+            cfg,
+            scope=args.scope,
+            category=args.category,
+            limit=args.limit,
+        )
+
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+
+    out_dir = Path(args.obsidian)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = out_dir / _EXPORT_MANIFEST_NAME
+    previous_files = _read_export_manifest(manifest_path)
+
+    used_by_cat: dict[str, set[str]] = {}
+    records: list[dict] = []
+    by_id: dict[str, dict] = {}
+    category_counts: dict[str, int] = {}
+
+    for note in notes:
+        note_id = str(note.get("id") or "")
+        if not note_id or note_id in by_id:
+            continue
+        raw_cat = str(note.get("category") or "uncategorized").strip() or "uncategorized"
+        safe_cat = _safe_path_segment(raw_cat, fallback="uncategorized")
+        title = str(note.get("title") or note_id).strip() or note_id
+        slug = _export_slug(note_id, title, used_by_cat.setdefault(safe_cat, set()))
+        record = {
+            "id": note_id,
+            "title": title,
+            "category": safe_cat,
+            "raw_category": raw_cat,
+            "slug": slug,
+            "tags": _parse_tags_list(note.get("tags")),
+            "provenance": str(note.get("provenance") or ""),
+            "created_at": str(note.get("created_at") or ""),
+            "updated_at": str(note.get("updated_at") or ""),
+            "body": str(note.get("body") or ""),
+        }
+        records.append(record)
+        by_id[note_id] = record
+        category_counts[safe_cat] = category_counts.get(safe_cat, 0) + 1
+
+    outgoing: dict[str, list[tuple[str, str]]] = {}
+    incoming: dict[str, list[tuple[str, str]]] = {}
+    seen_edges: set[tuple[str, str, str]] = set()
+    for lk in links:
+        src = lk["source_id"]
+        dst = lk["target_id"]
+        rel = lk["relation"] or "related_to"
+        if src not in by_id or dst not in by_id or src == dst:
+            continue
+        edge_key = (src, dst, rel)
+        if edge_key in seen_edges:
+            continue
+        seen_edges.add(edge_key)
+        outgoing.setdefault(src, []).append((rel, dst))
+        incoming.setdefault(dst, []).append((rel, src))
+
+    current_files: set[str] = set()
+    for rec in records:
+        cat_dir = out_dir / rec["category"]
+        cat_dir.mkdir(parents=True, exist_ok=True)
+        note_path = cat_dir / f"{rec['slug']}.md"
+        current_files.add(f"{rec['category']}/{rec['slug']}.md")
+
+        fm_lines = [
+            "---",
+            f"id: {_yaml_value(rec['id'])}",
+            f"title: {_yaml_value(rec['title'])}",
+            f"category: {_yaml_value(rec['raw_category'])}",
+            f"tags: {_yaml_value(rec['tags'])}",
+            f"provenance: {_yaml_value(rec['provenance'])}",
+            f"created_at: {_yaml_value(rec['created_at'])}",
+            f"updated_at: {_yaml_value(rec['updated_at'])}",
+            "---",
+        ]
+        parts = ["\n".join(fm_lines), f"# {rec['title']}"]
+        if rec["body"].strip():
+            parts.append(rec["body"].rstrip())
+
+        link_lines: list[str] = []
+        for rel, dst in outgoing.get(rec["id"], []):
+            target = by_id[dst]
+            link_lines.append(f"- {rel}: [[{target['slug']}|{target['title']}]]")
+        for rel, src in incoming.get(rec["id"], []):
+            source = by_id[src]
+            link_lines.append(f"- <- {rel}: [[{source['slug']}|{source['title']}]]")
+        if link_lines:
+            parts.append("## Links\n\n" + "\n".join(link_lines))
+
+        note_path.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+
+    # Write index.md
+    index_lines = ["# Vault Index", "", f"Exported notes: {len(records)}"]
+    grouped: dict[str, list[dict]] = {}
+    for rec in records:
+        grouped.setdefault(rec["category"], []).append(rec)
+    for cat in sorted(grouped):
+        index_lines.extend(["", f"## {cat}", ""])
+        for rec in sorted(grouped[cat], key=lambda r: (r["title"].lower(), r["slug"])):
+            index_lines.append(f"- [[{rec['category']}/{rec['slug']}|{rec['title']}]]")
+    index_path = out_dir / "index.md"
+    index_path.write_text("\n".join(index_lines) + "\n", encoding="utf-8")
+
+    # Write principles.md
+    principle_recs = sorted(
+        [r for r in records if r["raw_category"] == "principle" or r["category"] == "principle"],
+        key=lambda r: (r["title"].lower(), r["slug"]),
+    )
+    principle_lines = ["# Principles", ""]
+    if not principle_recs:
+        principle_lines.append("No principle notes were exported.")
+    else:
+        for rec in principle_recs:
+            summary = _first_summary_line(rec["body"])
+            link = f"[[{rec['category']}/{rec['slug']}|{rec['title']}]]"
+            if summary:
+                principle_lines.append(f"- {link} - {summary}")
+            else:
+                principle_lines.append(f"- {link}")
+    principles_path = out_dir / "principles.md"
+    principles_path.write_text("\n".join(principle_lines) + "\n", encoding="utf-8")
+
+    _prune_stale_exports(out_dir, previous_files, current_files)
+    manifest_path.write_text(
+        json.dumps({"version": 1, "files": sorted(current_files)}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    print(
+        json.dumps(
+            {
+                "exported": len(records),
+                "out_dir": str(out_dir),
+                "categories": category_counts,
+                "index": str(index_path),
+                "principles": str(principles_path),
+                "truncated": truncated,
+                "warnings": warnings,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+
+
+def _resolve_pack_path(pack_arg: str) -> Path:
+    direct = Path(pack_arg)
+    if direct.is_file():
+        return direct
+    repo_root = Path(__file__).resolve().parent.parent
+    packs_dir = repo_root / "selfhost" / "packs"
+    candidates = [packs_dir / pack_arg] if pack_arg.endswith(".json") else [packs_dir / f"{pack_arg}.json"]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise VaultError(f"Seed pack not found: {pack_arg}")
+
+
+def _load_seed_pack(pack_arg: str) -> tuple[str, str, list[dict], list[dict]]:
+    pack_path = _resolve_pack_path(pack_arg)
+    try:
+        data = json.loads(pack_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise VaultError(f"Invalid seed pack at {pack_path}: {exc}") from None
+    if not isinstance(data, dict):
+        raise VaultError(f"Seed pack must be a JSON object: {pack_path}")
+
+    principles = data.get("principles", [])
+    playbooks = data.get("playbooks", [])
+    if not isinstance(principles, list) or not isinstance(playbooks, list):
+        raise VaultError(f"Seed pack 'principles' and 'playbooks' must be lists: {pack_path}")
+
+    for idx, item in enumerate(principles):
+        if not isinstance(item, dict) or not item.get("id") or not item.get("title") or not item.get("body"):
+            raise VaultError(f"Invalid principle at index {idx} in {pack_path}")
+    for idx, item in enumerate(playbooks):
+        if not isinstance(item, dict) or not item.get("slug") or not item.get("title") or not isinstance(item.get("steps"), list):
+            raise VaultError(f"Invalid playbook at index {idx} in {pack_path}")
+
+    pack_name = str(data.get("pack") or data.get("name") or pack_path.stem)
+    version = str(data.get("version") or "")
+    return pack_name, version, principles, playbooks
+
+
+def _dedupe_strings(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        s = str(item).strip()
+        if not s or s in seen:
+            continue
+        seen.add(s)
+        out.append(s)
+    return out
+
+
+def cmd_seed(args, cfg):
+    """Idempotently load principles and playbooks from a JSON seed pack."""
+    pack_name, version, principles, playbooks = _load_seed_pack(args.pack)
+    if args.dry_run:
+        print(
+            json.dumps(
+                {
+                    "pack": pack_name,
+                    "version": version,
+                    "dry_run": True,
+                    "principles": [p["id"] for p in principles],
+                    "playbooks": [pb["slug"] for pb in playbooks],
+                    "principle_count": len(principles),
+                    "playbook_count": len(playbooks),
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return
+
+    provenance = _provenance_or_none(args) or "seed"
+    p_written = p_skipped = p_approved = 0
+    for item in principles:
+        title = str(item["title"])
+        body = str(item["body"])
+        content_hash = hashlib.sha256(f"{title}\n{body}".encode("utf-8")).hexdigest()
+        item_tags = [str(t).strip() for t in (item.get("tags") or []) if str(t).strip() and str(t).strip() != "kind:principle"]
+        secondary_tags = _dedupe_strings([*item_tags, f"pack:{pack_name}", f"provenance:{provenance}"])
+        payload = {
+            "content_hash": content_hash,
+            "title": title,
+            "body": body,
+            "primary_tag": "kind:principle",
+            "secondary_tags": secondary_tags,
+            "confidence": 1.0,
+            "strength": float(item.get("strength", 5.0)),
+            "rationale": f"seed pack {pack_name} ({item['id']})",
+            "run_id": f"seed:{pack_name}",
+        }
+        if item.get("source_url"):
+            payload["source_url"] = item["source_url"]
+        res = api_post(cfg, "/ingest/classified", payload, idempotent=True)
+        if res.get("written") is True:
+            p_written += 1
+        else:
+            p_skipped += 1
+        note_id = res.get("note_id")
+        if args.approve and note_id:
+            review_status = res.get("review_status")
+            should_approve = bool(res.get("written")) or review_status == "pending"
+            if not should_approve and review_status is None:
+                try:
+                    existing_note = api_get(
+                        cfg, f"/review/notes/{quote(str(note_id), safe='')}"
+                    )
+                except VaultError as exc:
+                    if exc.status_code not in (404, 405):
+                        raise
+                    existing_note = None
+                if (
+                    isinstance(existing_note, dict)
+                    and existing_note.get("review_status") == "pending"
+                ):
+                    should_approve = True
+            if should_approve:
+                try:
+                    api_post(
+                        cfg,
+                        f"/review/{quote(str(note_id), safe='')}/approve",
+                        {"reviewed_by": provenance},
+                        idempotent=True,
+                    )
+                    p_approved += 1
+                except VaultError as exc:
+                    if exc.status_code not in (404, 409):
+                        raise
+
+    pb_written = pb_skipped = pb_approved = 0
+    for item in playbooks:
+        slug = str(item["slug"])
+        candidate = {
+            "title": str(item["title"]),
+            "domain": str(item.get("domain") or "general"),
+            "trigger_keywords": list(item.get("trigger_keywords") or []),
+            "steps": list(item.get("steps") or []),
+            "checks": list(item.get("checks") or []),
+            "reasoning": str(item.get("reasoning") or ""),
+        }
+        try:
+            existing = api_get(cfg, f"/playbooks/{quote(slug, safe='')}")
+        except VaultError as exc:
+            if exc.status_code != 404:
+                raise
+            existing = None
+
+        if existing is not None:
+            pb_skipped += 1
+            if args.approve and existing.get("status") in ("draft", "pending"):
+                api_post(
+                    cfg,
+                    f"/playbooks/{quote(slug, safe='')}/approve",
+                    {"approved_by": provenance},
+                    idempotent=True,
+                )
+                pb_approved += 1
+        else:
+            pb_payload = {
+                "slug": slug,
+                **candidate,
+                "status": "draft",
+                "author": provenance,
+            }
+            for opt_key in ("trigger_globs", "trigger_regex", "watched_paths"):
+                if opt_key in item and item[opt_key] is not None:
+                    pb_payload[opt_key] = item[opt_key]
+            api_post(cfg, "/playbooks/", pb_payload, idempotent=True)
+            pb_written += 1
+            if args.approve:
+                api_post(
+                    cfg,
+                    f"/playbooks/{quote(slug, safe='')}/approve",
+                    {"approved_by": provenance},
+                    idempotent=True,
+                )
+                pb_approved += 1
+
+    print(
+        json.dumps(
+            {
+                "pack": pack_name,
+                "version": version,
+                "dry_run": False,
+                "principles": {"written": p_written, "skipped": p_skipped, "approved": p_approved},
+                "playbooks": {"written": pb_written, "skipped": pb_skipped, "approved": pb_approved},
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+
+
+def cmd_ruminate(args, cfg):
+    """Run scripts/extract_transcripts.py locally without API access."""
+    script_path = Path(__file__).resolve().parent.parent / "scripts" / "extract_transcripts.py"
+    if not script_path.is_file():
+        raise VaultError(f"Transcript extractor not found: {script_path}")
+
+    forwarded = [args.input_dir, args.output_dir]
+    if args.format is not None:
+        forwarded.extend(["--format", args.format])
+    if args.batches is not None:
+        forwarded.extend(["--batches", str(args.batches)])
+    if args.date_from is not None:
+        forwarded.extend(["--from", args.date_from])
+    if args.date_to is not None:
+        forwarded.extend(["--to", args.date_to])
+    if args.min_size is not None:
+        forwarded.extend(["--min-size", str(args.min_size)])
+    if args.json:
+        forwarded.append("--json")
+
+    proc = subprocess.run([sys.executable, str(script_path), *forwarded], check=False)
+    if proc.returncode != 0:
+        raise VaultError(f"extract_transcripts failed (exit {proc.returncode})")
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
@@ -1366,12 +2209,56 @@ def main():
     p_doc.add_argument("--json", action="store_true", help="Emit JSON output")
     p_doc.set_defaults(func=cmd_doctor, _no_token_required=True)
 
+    p_grad = sub.add_parser("graduate", help="Mark a note as enforced elsewhere")
+    p_grad.add_argument("note_id")
+    p_grad.add_argument("--enforced-by", required=True, help="Reference to the test, hook, or rule enforcing this note")
+    p_grad.add_argument("--reason", help="Optional graduation reason")
+    p_grad.add_argument("--reviewed-by", help="Optional reviewer name")
+    p_grad.set_defaults(func=cmd_graduate)
+
+    p_snap = sub.add_parser("snapshot", help="Fetch a bounded vault snapshot for lint or review")
+    p_snap.add_argument("--scope", help="Optional scope filter")
+    p_snap.add_argument("--categories", help="Optional comma-separated category filter")
+    p_snap.add_argument("--max-notes", type=int, help="Maximum number of notes to return")
+    p_snap.add_argument("--max-body-chars", type=int, help="Maximum body characters per note")
+    p_snap.add_argument("--out", help="Write snapshot JSON to this file path")
+    p_snap.set_defaults(func=cmd_snapshot)
+
+    p_exp = sub.add_parser("export", help="Export approved notes to an Obsidian-compatible directory")
+    p_exp.add_argument("--obsidian", required=True, help="Destination directory for markdown export")
+    p_exp.add_argument("--scope", help="Optional case-insensitive scope filter")
+    p_exp.add_argument("--category", help="Optional exact category filter")
+    p_exp.add_argument("--db", help="Optional local SQLite database path (offline read-only mode)")
+    p_exp.add_argument("--limit", type=int, help="Maximum number of notes to export")
+    p_exp.set_defaults(func=cmd_export, needs_config=lambda a: not bool(a.db))
+
+    p_seed = sub.add_parser("seed", help="Idempotently seed principles and playbooks from a JSON pack")
+    p_seed.add_argument("--pack", required=True, help="Pack name under selfhost/packs/ or path to a JSON file")
+    p_seed.add_argument("--dry-run", action="store_true", help="Validate and list pack contents without API calls")
+    p_seed.add_argument("--approve", action="store_true", help="Approve seeded principles and playbooks")
+    p_seed.add_argument("--provenance", help="Author/reviewer provenance (defaults to $VAULT_PROVENANCE or 'seed')")
+    p_seed.set_defaults(func=cmd_seed, needs_config=lambda a: not bool(a.dry_run))
+
+    p_rum = sub.add_parser("ruminate", help="Extract transcript batches offline via extract_transcripts.py")
+    p_rum.add_argument("input_dir", help="Directory containing transcript files")
+    p_rum.add_argument("output_dir", help="Directory to write extracted batches")
+    p_rum.add_argument("--format", choices=["auto", "claude", "codex", "jsonl"], default="auto")
+    p_rum.add_argument("--batches", type=int, help="Target batch count")
+    p_rum.add_argument("--from", dest="date_from", help="Start date filter (YYYY-MM-DD)")
+    p_rum.add_argument("--to", dest="date_to", help="End date filter (YYYY-MM-DD)")
+    p_rum.add_argument("--min-size", type=int, help="Minimum transcript file size in bytes")
+    p_rum.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_rum.set_defaults(func=cmd_ruminate, needs_config=False)
+
     args = parser.parse_args()
     try:
         if getattr(args, "_no_config", False):
             args.func(args, {})
         else:
-            cfg = load_config()
+            needs_config = getattr(args, "needs_config", True)
+            if callable(needs_config):
+                needs_config = bool(needs_config(args))
+            cfg = load_config() if needs_config else None
             args.func(args, cfg)
     except VaultError as e:
         print(f"vault: {e}", file=sys.stderr)

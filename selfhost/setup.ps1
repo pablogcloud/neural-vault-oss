@@ -6,6 +6,7 @@ param(
     [switch]$Tls,
     [switch]$Core,
     [switch]$ReviewMode,
+    [switch]$Seed,
     [switch]$HourlyLearning,
     [switch]$NoHourlyLearning,
     [switch]$NoStart,
@@ -32,6 +33,7 @@ if ($Viewer) { $options += "--viewer" }
 if ($Tls) { $options += "--tls" }
 if ($Core) { $options += "--core" }
 if ($ReviewMode) { $options += "--review-mode" }
+if ($Seed) { $options += "--seed" }
 if ($HourlyLearning) { $options += "--hourly-learning" }
 if ($NoHourlyLearning) { $options += "--no-hourly-learning" }
 if ($NoStart) { $options += "--no-start" }

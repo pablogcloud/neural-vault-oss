@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 logger = logging.getLogger("brain.main")
 
 from brain.api import (
+    admin_notes,
     taxonomy,
     search,
     brief,
@@ -157,6 +158,7 @@ app.include_router(agent_config.router)
 app.include_router(auth.router)
 app.include_router(review.router)
 app.include_router(discovery.router)
+app.include_router(admin_notes.graduate_router)
 
 # No-op unless COMPANY_VAULT is set before process start.
 from brain.auth_company import configure_company_vault

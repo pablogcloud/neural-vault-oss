@@ -59,6 +59,8 @@ def main():
     group.add_argument("--tls", action="store_true", help="HTTPS for remote agents without a viewer")
     group.add_argument("--core", action="store_true", help="Loopback API and MCP only")
     parser.add_argument("--review-mode", action="store_true", help="Hold new memories for review")
+    parser.add_argument("--seed", action="store_true",
+                        help="Seed starter engineering principles after healthcheck passes")
     parser.add_argument("--hourly-learning", action=argparse.BooleanOptionalAction,
                         help="Audit closed sessions and feedback locally once an hour")
     parser.add_argument("--non-interactive", action="store_true", help="No prompts or account discovery")
@@ -135,8 +137,21 @@ def main():
             raise ValueError("Vault did not become healthy. Check docker compose logs brain.")
         subprocess.run([*CLI, "doctor"], check=True, env=local)
         print("Local Vault API checks passed.")
+        if args.seed:
+            print("Seeding starter engineering principles...")
+            seed_proc = subprocess.run([*CLI, "seed", "--pack", "engineering-principles"], env=local, check=False)
+            if seed_proc.returncode != 0:
+                print(
+                    "[warn] Starter principle seed did not complete; run "
+                    "'vault seed --pack engineering-principles' once the vault is reachable."
+                )
     else:
         print("Files prepared. Containers were not started or checked.")
+        if args.seed:
+            print(
+                "[info] Vault stack was not started; run "
+                "'vault seed --pack engineering-principles' once the vault is reachable."
+            )
     print(f"Local MCP client URL: {mcp}")
     print(f"Example: node selfhost/router-bridge/generate-mcp-config.mjs --client codex --url {mcp} --no-token")
     command = "python" if sys.platform == "win32" else "python3"

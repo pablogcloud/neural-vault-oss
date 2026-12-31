@@ -1,0 +1,212 @@
+{
+  "pack": "engineering-principles",
+  "version": "1.0",
+  "description": "Starter pack of 14 engineering principles and 2 operational playbooks written in concise, vendor-neutral technical English.",
+  "principles": [
+    {
+      "id": "root-cause-debugging",
+      "title": "Find the root cause before patching symptoms",
+      "tags": [
+        "kind:principle",
+        "topic:debugging",
+        "topic:reliability"
+      ],
+      "body": "## Why\n- Symptom patches hide the real defect and keep the failure path active.\n- Unexplained fixes often break again under slightly different input.\n- Adding retries, sleeps, or fallbacks increases system complexity without removing risk.\n- Time spent reproducing a bug saves repeated incident triage later.\n- Clear causal evidence makes future code reviews faster and safer.\n- Teams repeat the same mistake when the underlying assumption stays undocumented.\n- A narrow root fix reduces diff size and limits side effects.\n\n## Pattern\n- Reproduce the failure deterministically before changing production code.\n- Capture the exact command, input, state, and error output.\n- Trace backward from the observed fault to the first invalid state transition.\n- State one falsifiable hypothesis about why that invalid transition happened.\n- Run a small experiment or inspection that can disprove the hypothesis.\n- Check recent commits and sibling modules for the same pattern.\n- Stop adding speculative fixes after two failed guesses and gather new evidence.\n- Fix the defect at its source rather than masking it in callers.\n- Remove temporary debug logs and workaround flags before finishing.\n- Record the failure mode as a regression test or automated guard.\n- Verify that the fix resolves the original case and preserves adjacent behavior.\n\n## Test\n- Can you reproduce the failure on demand before the patch?\n- Does the root explanation account for every observed symptom?\n- Did you remove the invalid state instead of catching and ignoring it?\n- Would the defect stay fixed if you removed retry or fallback wrappers?\n- Does a regression test fail before your change and pass after it?\n- Did you check other code paths that share the same flawed assumption?\n- Is the final diff free of speculative guards and dead branches?\n- Can another engineer explain why the bug happened from your summary alone?"
+    },
+    {
+      "id": "boundary-validation",
+      "title": "Validate untrusted input at system boundaries",
+      "tags": [
+        "kind:principle",
+        "topic:security",
+        "topic:architecture"
+      ],
+      "body": "## Why\n- External inputs can contain missing fields, wrong types, or hostile payloads.\n- Late failures inside deep helpers produce confusing errors and partial writes.\n- Repeating ad-hoc checks in every internal function creates inconsistent rules.\n- Unvalidated strings cause injection, path traversal, and parser crashes.\n- Clear boundary schemas turn ambiguous runtime faults into predictable errors.\n- Internal code stays simpler when inputs are already normalized and typed.\n- Explicit limits prevent unbounded payloads from exhausting memory or disk.\n\n## Pattern\n- Define every system boundary: HTTP APIs, CLI flags, files, queues, and environment variables.\n- Parse raw input into strict typed structures at the point of entry.\n- Reject unknown fields, invalid enums, and out-of-range numbers immediately.\n- Enforce size, length, and count limits before buffering large payloads.\n- Normalize whitespace, encodings, timestamps, and paths once at the edge.\n- Fail fast with a clear, non-sensitive error message and proper exit or status code.\n- Use allow-lists instead of deny-lists for formats, actions, and file paths.\n- Never interpolate raw external strings into shell commands, SQL, or templates.\n- Keep secrets out of error output, logs, and echoed validation details.\n- Treat third-party API responses and LLM outputs as untrusted boundaries too.\n- Pass only validated objects into domain logic and storage layers.\n\n## Test\n- Are all external inputs validated before any state change or side effect?\n- Do missing, null, empty, and wrong-type values return explicit errors?\n- Are maximum payload size, string length, and list count limits enforced?\n- Are path arguments checked against traversal outside allowed directories?\n- Do internal functions trust validated types without duplicating edge guards?\n- Are error messages actionable without leaking internal paths or credentials?\n- Are unexpected fields rejected or explicitly stripped by schema?\n- Do negative tests cover malformed inputs for every public endpoint or CLI command?"
+    },
+    {
+      "id": "idempotent-operations",
+      "title": "Design writes and retries to be idempotent",
+      "tags": [
+        "kind:principle",
+        "topic:reliability",
+        "topic:distributed-systems"
+      ],
+      "body": "## Why\n- Networks drop responses even after the server completed the write.\n- Workers crash mid-run and restart from queued or scheduled tasks.\n- Non-idempotent retries create duplicate records, double charges, or corrupt state.\n- Operators hesitate to re-run recovery scripts when repeats cause damage.\n- Safe repetition turns complex rollback flows into simple replay commands.\n- Automated deployments depend on scripts that reach the same end state twice.\n- Idempotency reduces human fear during incident response and maintenance.\n\n## Pattern\n- Give every state-changing request a stable natural or client-generated key.\n- Prefer upserts with unique database constraints over check-then-insert logic.\n- Compare current state to desired state before writing or emitting side effects.\n- Wrap multi-step local updates in a single atomic transaction where possible.\n- Write files to a temporary path in the same directory and rename into place.\n- Track job progress in durable storage so restarts resume safely.\n- Make delete operations succeed cleanly when the target is already absent.\n- Make schema migrations check existing columns, tables, and indexes first.\n- Guard external notifications with deduplication keys or outbox records.\n- Document which operations are strictly idempotent and which require manual review.\n- Return deterministic results when a duplicate key arrives with identical input.\n\n## Test\n- What happens if the same command or request runs twice in a row?\n- What happens if the process crashes right after committing and before replying?\n- Are duplicate records blocked by database constraints, not just app code?\n- Does a second run leave file contents, row counts, and indexes unchanged?\n- Does a repeated request with the same key and different payload fail explicitly?\n- Can a failed batch job be re-run without manually cleaning prior output?\n- Are external side effects guarded against duplicate sends on retry?\n- Does a test execute the operation twice and compare before-and-after state?"
+    },
+    {
+      "id": "subtraction-first-simplification",
+      "title": "Simplify by removing before adding",
+      "tags": [
+        "kind:principle",
+        "topic:architecture",
+        "topic:maintainability"
+      ],
+      "body": "## Why\n- Every new layer, flag, or wrapper adds cognitive load and failure modes.\n- Dead code misleads readers and triggers unnecessary maintenance work.\n- Complex fixes layered on old complexity create brittle systems.\n- Removing an unnecessary constraint often eliminates the bug entirely.\n- Small codebases are faster to test, review, deploy, and recover.\n- Unused configuration knobs hide which behavior actually runs in production.\n- Subtraction exposes the core logic so real defects become obvious.\n\n## Pattern\n- Ask what can be deleted or merged before proposing a new module.\n- Delete dead branches, unused flags, and obsolete shims once verified unused.\n- Replace multi-layer pass-through wrappers with direct calls when no boundary exists.\n- Collapse duplicate helpers that differ only in naming or trivial options.\n- Reject speculative abstractions until at least three real call sites exist.\n- Prefer standard library primitives over custom utility frameworks.\n- Keep configuration minimal; pick safe defaults instead of extra toggles.\n- Remove stale comments that contradict the code or repeat obvious syntax.\n- Trim temporary compatibility code on the same schedule that removes old callers.\n- Verify after each removal with focused tests instead of big-bang cleanups.\n- Leave a brief rationale when removing behavior that callers might expect.\n\n## Test\n- Did the change reduce or hold steady the total number of concepts?\n- Does every new helper, flag, or class serve an active requirement today?\n- Could an existing function handle this task with one small edit?\n- Are all removed symbols verified free of active callers and config references?\n- Do tests stay green with less code and fewer mocks than before?\n- Is there any wrapper that only forwards arguments unchanged?\n- Can a new engineer trace the main path in fewer jumps after this edit?\n- Did you avoid bundling unrelated rewrites into the same change?"
+    },
+    {
+      "id": "structural-enforcement-over-prose",
+      "title": "Enforce invariants in code instead of prose rules",
+      "tags": [
+        "kind:principle",
+        "topic:quality",
+        "topic:automation"
+      ],
+      "body": "## Why\n- Written guidelines rely on memory and fail under time pressure.\n- Long rule lists get skimmed or forgotten by humans and agents alike.\n- Every repeated manual mistake proves that a check belongs in tooling.\n- Automated checks run identically on every commit, machine, and contributor.\n- Types and constraints catch invalid states before runtime ever executes.\n- Structural gates shorten review discussions because machines verify basics.\n- Enforced invariants turn tribal knowledge into reliable repository guarantees.\n\n## Pattern\n- Express valid states with strict types, enums, and schema constraints.\n- Encode business uniqueness and foreign keys in the database schema.\n- Convert recurring review comments into linter rules, tests, or CI checks.\n- Put path, secret, and format validation directly inside write helpers.\n- Replace multi-step checklist reminders with a single automated script.\n- Fail builds early when required config keys or invariants are missing.\n- Scope pre-commit and pre-push hooks to fast, deterministic checks.\n- Make invalid configurations unrepresentable instead of warning in logs.\n- Return actionable error messages from gates telling how to fix the issue.\n- Keep documentation focused on why a rule exists, not manual enforcement.\n- Review prose rules regularly and promote repeat offenders into code.\n\n## Test\n- If a contributor ignores the docs, does the tool still block the bad change?\n- Does the database prevent corrupt rows even if a script bypasses the API?\n- Are repeated bug classes guarded by an automated test or lint rule?\n- Do automated checks run in both local workflows and CI?\n- Does each gate exit non-zero on failure with a clear remediation hint?\n- Are there prose rules that could be replaced by a 10-line validator?\n- Can someone accidentally bypass the guard during a routine command?\n- Are invariants tested with a negative case that proves the gate triggers?"
+    },
+    {
+      "id": "context-window-discipline",
+      "title": "Protect context budget with targeted reads and compact output",
+      "tags": [
+        "kind:principle",
+        "topic:workflows",
+        "topic:efficiency"
+      ],
+      "body": "## Why\n- Large unparsed logs drown out the single line that explains a failure.\n- Loading irrelevant files wastes token budget and degrades reasoning quality.\n- Context overflow causes dropped constraints and forgotten earlier decisions.\n- Compact summaries keep long engineering sessions accurate and fast.\n- Focused reads prevent accidental edits to unrelated parts of a repository.\n- Clean tool outputs make it easier to audit evidence before claiming success.\n- Discipline at each step prevents expensive restarts near task completion.\n\n## Pattern\n- Start with repo maps, directory listings, or symbol search before full reads.\n- Read only the relevant line range of large files whenever possible.\n- Use quiet flags, counts, and targeted filters on noisy build or test commands.\n- Redirect huge command outputs to a temporary log and inspect matching lines.\n- Avoid pasting raw stack traces or long JSON dumps into status reports.\n- Summarize findings with exact file paths, line numbers, and key outcomes.\n- Delegate broad exploration tasks that would flood the active session context.\n- Load reference docs on demand rather than preloading every manual upfront.\n- Stop reading once you have enough evidence to make the next decision.\n- Prune repeated instructions and redundant status chatter between steps.\n- Preserve exact errors, exit codes, and failing test names when compressing logs.\n\n## Test\n- Did you locate the target symbol before opening large source files?\n- Were command outputs bounded by filters, quiet flags, or line slices?\n- Are errors and non-zero exit codes still visible after summarizing?\n- Did you avoid re-reading unchanged files already in active context?\n- Can you cite exact line ranges and counts instead of dumping raw files?\n- Are bulky intermediate artifacts written to disk instead of stdout?\n- Does each summary stay short enough to scan in seconds?\n- Did every loaded reference file directly inform a concrete action?"
+    },
+    {
+      "id": "direct-proof-of-work",
+      "title": "Verify outcomes directly instead of trusting summaries",
+      "tags": [
+        "kind:principle",
+        "topic:verification",
+        "topic:reliability"
+      ],
+      "body": "## Why\n- Reports can describe intended edits rather than what actually changed.\n- Passing unit tests can still miss broken wiring, UI bugs, or bad configs.\n- Stale caches and wrong working directories create false confidence.\n- Claiming success without running checks turns users into unpaid testers.\n- Unverified assumptions compound when later tasks build on broken output.\n- Concrete evidence resolves disagreements faster than opinions.\n- Direct verification catches silent no-ops, skipped tests, and exit-code masking.\n\n## Pattern\n- Define measurable acceptance checks before starting non-trivial work.\n- Run the real verification command after the final edit, not before.\n- Inspect actual diffs, exit codes, test counts, and generated artifacts.\n- Verify UI changes in a real browser, APIs with real requests, and DBs with live queries.\n- Include a negative control that proves a check fails when the defect is present.\n- Separate builder and verifier roles for high-risk or complex changes.\n- Treat inherited status notes as leads and confirm live repository state.\n- Check that zero tests skipped or silently passed due to bad filters.\n- Report exact commands executed and concise results without exaggeration.\n- Flag any step you could not verify as unverified rather than done.\n- Re-run verification whenever a conflict resolution or follow-up edit occurs.\n\n## Test\n- Did you run checks against the exact final state of the files?\n- Do your claims cite concrete outputs, counts, paths, or exit codes?\n- Did you confirm that the test command actually executed target tests?\n- Is there proof that a failing case would have been caught by the check?\n- Did you verify runtime behavior, not just syntax or compilation?\n- Are any unverified environments or manual steps clearly disclosed?\n- Did you inspect the final diff to ensure no unintended edits slipped in?\n- Could a skeptical reviewer reproduce your pass result from your notes?"
+    },
+    {
+      "id": "serialized-shared-state",
+      "title": "Serialize mutations on shared state and files",
+      "tags": [
+        "kind:principle",
+        "topic:concurrency",
+        "topic:reliability"
+      ],
+      "body": "## Why\n- Concurrent writers to the same file or row silently overwrite each other.\n- Parallel agents editing overlapping code create merge conflicts and lost fixes.\n- Read-modify-write races succeed in quick tests and fail under real load.\n- Partial writes leave JSON configs, databases, or lockfiles corrupted.\n- Race conditions are hard to reproduce and slow to diagnose after the fact.\n- Clear ownership boundaries eliminate coordination overhead and bugs.\n- Predictable write ordering keeps logs, caches, and indexes consistent.\n\n## Pattern\n- Assign exclusive file ownership to each concurrent worker or task stream.\n- Isolate parallel git changes in separate branches or worktrees.\n- Use atomic database transactions or row-level locks for shared counters.\n- Apply optimistic concurrency checks with version columns on contested updates.\n- Protect shared local files with advisory locks and temp-file atomic rename.\n- Route queue or cache mutations through a single writer process when feasible.\n- Avoid sharing mutable global singletons across threads or async tasks.\n- Define a strict lock acquisition order when multiple resources must update.\n- Set bounded timeouts on locks and fail cleanly instead of hanging forever.\n- Test state transitions with concurrent invocations, not only serial loops.\n- Keep critical sections short and free of network calls or slow I/O.\n\n## Test\n- Can two tasks modify the same file, row, or key at the same time?\n- Does every concurrent worker own a disjoint set of target paths?\n- Are file writes atomic so readers never observe truncated content?\n- Do read-modify-write sequences run inside a transaction or lock?\n- What happens when two writers race with identical keys or versions?\n- Do locks release cleanly in both normal return and exception paths?\n- Are long-running I/O calls kept outside lock critical sections?\n- Does a contention test leave shared state valid and complete?"
+    },
+    {
+      "id": "data-structures-first",
+      "title": "Choose clean data structures before writing control flow",
+      "tags": [
+        "kind:principle",
+        "topic:design",
+        "topic:maintainability"
+      ],
+      "body": "## Why\n- Poor data modeling forces tangled if-else chains throughout the codebase.\n- Good schemas make valid transitions clear and illegal states impossible.\n- Converting between loose dicts invites typo bugs and silent missing keys.\n- Well-chosen indexes and maps solve performance issues cleanly at the source.\n- Data contracts change less often than procedural implementation details.\n- Clear types serve as executable documentation for every consumer.\n- Algorithms often shrink to a few lines once the representation is right.\n\n## Pattern\n- Sketch the core entities, fields, invariants, and state transitions first.\n- Pick collections that match access patterns: sets for membership, maps for lookup.\n- Replace parallel arrays and loose tuples with named records or dataclasses.\n- Model mutually exclusive modes with tagged unions or explicit enums.\n- Separate persisted schemas, wire payloads, and internal domain models when needed.\n- Normalize data to remove duplicate sources of truth that can drift apart.\n- Store canonical units and timezones explicitly, such as UTC timestamps and integer cents.\n- Use explicit nullability instead of magic sentinel values like -1 or empty strings.\n- Define stable sort keys and unique identifiers before building caches or diffs.\n- Keep serialization formats explicit and versioned for long-lived storage.\n- Refactor confusing control flow by inspecting whether the data shape is wrong.\n\n## Test\n- Can you describe the system state by showing its core data types?\n- Are mutually exclusive states prevented from being active simultaneously?\n- Are field names, units, and timezones unambiguous without reading callers?\n- Is there a single source of truth for each piece of state?\n- Did you eliminate parallel lists that rely on matching array indices?\n- Are lookup paths matched to appropriate structures instead of linear scans?\n- Do illegal combinations fail type checking or schema construction?\n- Did choosing the structure simplify the branching logic around it?"
+    },
+    {
+      "id": "migrate-callers-before-deletion",
+      "title": "Migrate every caller before deleting legacy interfaces",
+      "tags": [
+        "kind:principle",
+        "topic:refactoring",
+        "topic:safety"
+      ],
+      "body": "## Why\n- Removing a function or column while callers exist breaks runtime paths.\n- Indirect callers in scripts, jobs, configs, and docs hide from basic imports.\n- Big-bang renames combine risk and make rollbacks expensive.\n- Staged migration lets old and new paths coexist until verification completes.\n- Production traffic can still run previous versions during rolling deployments.\n- Leaving old interfaces half-deleted creates silent fallbacks to stale logic.\n- Disciplined expand-migrate-contract sequences keep releases boring and safe.\n\n## Pattern\n- Inventory all references across code, tests, CLI help, configs, CI, and cron jobs.\n- Add the new interface, endpoint, or schema field alongside the existing one.\n- Keep backward compatibility only for the duration of the migration window.\n- Update callers in small, verifiable batches that point to the new contract.\n- Route reads and writes cleanly so dual paths do not diverge in behavior.\n- Emit structured deprecation logs or metrics to spot remaining legacy callers.\n- Verify runtime traffic, scheduled tasks, and external integrations show zero legacy use.\n- Update documentation, examples, and tests to reflect only the new interface.\n- Delete the old code, flag, or column in a separate final cleanup step.\n- Confirm builds, startup checks, and smoke tests pass after deletion.\n- Record the migration cutoff so later engineers know not to reintroduce the old API.\n\n## Test\n- Did you search code, configs, workflows, and scripts for the old symbol name?\n- Can old and new code run side by side safely during rollout?\n- Is rollback possible without losing data created during migration?\n- Do logs or tests confirm zero active callers remain on the legacy path?\n- Are CLI flags, docs, and fixtures updated to stop referencing the old interface?\n- Is the deletion isolated in its own small, reversible commit?\n- Did you verify dynamic lookups, string keys, and reflection references?\n- Do all tests and smoke checks pass after the legacy interface is removed?"
+    },
+    {
+      "id": "bounded-delegation",
+      "title": "Bound delegated tasks with clear scope, contracts, and stop rules",
+      "tags": [
+        "kind:principle",
+        "topic:collaboration",
+        "topic:workflows"
+      ],
+      "body": "## Why\n- Vague delegated tasks drift into unrequested edits and wasted effort.\n- Overlapping assignments cause workers to overwrite or duplicate changes.\n- Missing output contracts force costly rework and manual cleanup.\n- Open-ended retries burn time and budget when a task is blocked.\n- Clear acceptance gates let reviewers evaluate results objectively.\n- Small, well-scoped packets finish faster and fail with clearer diagnostics.\n- Explicit stop conditions prevent silent workarounds or unsafe shortcuts.\n\n## Pattern\n- State the exact owned files or modules that the worker may create or edit.\n- Specify forbidden actions clearly, such as no unrelated edits or no force pushes.\n- Define the input context, target interface, and required output format.\n- Include concrete acceptance commands and expected pass criteria.\n- Limit retry rounds and require escalation if blocked after the cap.\n- Assign non-overlapping file scopes when dispatching parallel workers.\n- Require a concise completion report listing changed files and edge cases.\n- Require workers to report unverified items or blockers honestly.\n- Ask for proof artifacts and exact command outputs, not just claims.\n- Separate implementation from independent verification on substantive changes.\n- Keep the task packet self-contained so the worker does not guess hidden rules.\n\n## Test\n- Are exact writable file paths listed explicitly in the brief?\n- Are required interfaces, schemas, and CLI signatures unambiguous?\n- Does the brief state how completion will be verified?\n- Is there a clear stop rule when a dependency or check fails?\n- Do parallel tasks have zero overlapping files or shared mutable state?\n- Does the worker know which actions are explicitly out of scope?\n- Did the final handoff list every modified file and known limitation?\n- Can the lead review the output against the brief without guessing intent?"
+    },
+    {
+      "id": "async-human-review",
+      "title": "Make changes easy for asynchronous human review",
+      "tags": [
+        "kind:principle",
+        "topic:collaboration",
+        "topic:quality"
+      ],
+      "body": "## Why\n- Reviewers often read changes hours later without the author's live context.\n- Massive mixed diffs hide real defects inside formatting noise.\n- Unexplained trade-offs trigger slow back-and-forth comment threads.\n- Missing verification notes force reviewers to pull and re-guess how to test.\n- Clear structure respects reviewer attention and speeds up safe merges.\n- Good summaries double as durable history during future incident lookups.\n- Fast, accurate reviews reduce stale branches and rebase conflicts.\n\n## Pattern\n- Keep each change focused on one logical problem or small deliverable.\n- Separate mechanical formatting or refactors from behavioral edits.\n- Lead the summary with what changed, why it was needed, and the impact.\n- State exact test commands run, results observed, and anything not verified.\n- Call out high-risk areas, schema changes, migrations, and rollback steps.\n- Attach concise before-and-after evidence for UI, API, or performance edits.\n- Explain non-obvious design choices and rejected alternatives in two lines.\n- Link related issues, decisions, or follow-up tasks for tracked deferrals.\n- Remove commented-out experiments, stray debug prints, and unrelated edits.\n- Keep diff comments brief and tied to intent rather than restating code.\n- Flag explicit decisions needed from the reviewer at the top of the note.\n\n## Test\n- Can a reviewer understand the goal within 30 seconds of reading the summary?\n- Does every changed line trace directly to the stated task?\n- Are formatting or rename changes separated from logic changes?\n- Are verification commands and results stated plainly without fluff?\n- Are risky assumptions and rollback paths highlighted clearly?\n- Is any unverified behavior labeled openly?\n- Are follow-up items tracked cleanly instead of hidden as silent TODOs?\n- Would this summary still make sense six months from now?"
+    },
+    {
+      "id": "design-space-exploration",
+      "title": "Compare concrete alternatives before committing to an architecture",
+      "tags": [
+        "kind:principle",
+        "topic:architecture",
+        "topic:decision-making"
+      ],
+      "body": "## Why\n- Locking onto the first plausible idea often misses simpler solutions.\n- Hidden constraints surface late when trade-offs are never compared upfront.\n- Architecture reversals cost far more than an hour of structured comparison.\n- Evaluating alternatives reduces confirmation bias toward familiar tools.\n- Writing down rejected options stops teams from re-debating settled choices.\n- Explicit criteria reveal when two engineers are optimizing for different goals.\n- Concrete prototypes settle uncertain claims faster than abstract debate.\n\n## Pattern\n- Frame the problem, hard constraints, and measurable success criteria first.\n- Sketch at least two or three genuinely distinct options, including doing less.\n- Compare options against concrete dimensions: complexity, failure modes, cost, and reversibility.\n- Prefer reversible two-way doors when requirements remain uncertain.\n- Identify the single riskiest assumption in the leading option.\n- Run a narrow time-boxed spike to test that assumption with real code or data.\n- Name what evidence would change your choice toward another option.\n- Consult existing repo patterns and proven dependencies before inventing new ones.\n- Keep option summaries terse in a short table or bullet comparison.\n- Record the final decision and the top reason alternatives were rejected.\n- Stop exploring once the decision bar is met and move to implementation.\n\n## Test\n- Did you compare at least two real alternatives, not just a strawman?\n- Are hard constraints separated from soft preferences?\n- Is the cost of reversing the chosen design stated clearly?\n- Did you test the riskiest unknown before committing wide changes?\n- Did you include the option to reuse an existing tool or simplify the scope?\n- Are trade-offs backed by facts, limits, or measurements rather than taste?\n- Is the rationale for rejecting other options recorded concisely?\n- Does the chosen design meet the actual requirement with the least complexity?"
+    },
+    {
+      "id": "user-experience-priority",
+      "title": "Optimize for end-user clarity and reliability over internal convenience",
+      "tags": [
+        "kind:principle",
+        "topic:product",
+        "topic:quality"
+      ],
+      "body": "## Why\n- Users care whether the product works clearly, not how clean internal code looks.\n- Cryptic errors and silent failures erode trust faster than missing features.\n- Internal shortcuts leak awkward workflows, slow responses, and jargon to users.\n- Confusing defaults force users to read manuals before completing basic tasks.\n- Recoverable failures keep users moving instead of stranding their work.\n- Accessibility, predictable latency, and clear feedback matter on every screen.\n- Aligning technical choices with user outcomes prevents wasted polish on low-value code.\n\n## Pattern\n- Start from the user's primary task and trace the real end-to-end flow.\n- Make the safe, common path the default with minimal required setup.\n- Write error messages in plain language explaining what happened and what to do next.\n- Never drop user input silently when validation or a network call fails.\n- Show honest loading, empty, success, and error states for every interaction.\n- Keep latency predictable and surface progress for operations that take time.\n- Avoid leaking internal database terms, stack traces, or vendor codes to users.\n- Confirm destructive actions clearly and offer undo or recovery where feasible.\n- Test with realistic messy data, slow networks, and keyboard-only navigation.\n- Measure impact using actual task completion and failure rates, not opinions.\n- Take on modest internal complexity when it removes repeated friction for users.\n\n## Test\n- Can a first-time user complete the core task without reading source code?\n- Are error messages clear, polite, and actionable with no internal jargon?\n- Is user work preserved if a request times out or fails validation?\n- Are empty, loading, and failure states handled deliberately?\n- Are destructive actions guarded against accidental single-click loss?\n- Does the workflow work with long names, missing fields, and empty collections?\n- Do response times stay acceptable under realistic data sizes?\n- Did you verify the change from the user's perspective, not just via mocks?"
+    }
+  ],
+  "playbooks": [
+    {
+      "slug": "safe-schema-migration",
+      "title": "Safe database schema migration",
+      "domain": "database",
+      "trigger_keywords": [
+        "migration",
+        "schema",
+        "alter table",
+        "database",
+        "column",
+        "index",
+        "backfill"
+      ],
+      "steps": [
+        "Back up the target database or confirm a verified point-in-time snapshot exists before running changes.",
+        "Inspect current schema, table row counts, active locks, and dependent queries, views, or scripts.",
+        "Write an expand-phase migration that adds nullable columns, new tables, or concurrent indexes without breaking existing callers.",
+        "Keep the migration idempotent so re-running it after a partial failure reaches the same end state cleanly.",
+        "Deploy application code that reads and writes safely during dual-schema execution.",
+        "Backfill existing rows in small bounded batches with checkpointing and observable progress.",
+        "Verify row counts, null constraints, uniqueness rules, and query plans on staging or a snapshot copy.",
+        "Deploy code that drops legacy reads, then run the contract migration in a separate follow-up release."
+      ],
+      "checks": [
+        "Rollback procedure is documented and tested against a copy of the database.",
+        "Migration runs cleanly twice without errors or duplicate rows.",
+        "No destructive column drop or blocking table rewrite executes in the same deploy as caller updates.",
+        "Application smoke tests pass against both pre-migration and post-migration data.",
+        "Null counts, row counts, and constraint checks match expected totals after backfill."
+      ],
+      "reasoning": "Splitting schema evolution into expand, migrate, and contract phases prevents downtime, supports rolling deployments, and keeps rollback safe when unexpected data or caller behavior appears."
+    },
+    {
+      "slug": "pre-merge-verification",
+      "title": "Pre-merge verification checklist",
+      "domain": "engineering",
+      "trigger_keywords": [
+        "pre-merge",
+        "pull request",
+        "merge",
+        "verification",
+        "review",
+        "ci",
+        "release gate"
+      ],
+      "steps": [
+        "Confirm the branch is rebased or updated against the latest target branch without conflicts.",
+        "Review the full diff to verify every changed line traces to the requested task with no stray files.",
+        "Scan added code and docs for secrets, private paths, temporary debug logs, and commented-out blocks.",
+        "Run the relevant unit, integration, and regression tests and record exact pass, fail, and skip counts.",
+        "Run linters, formatters, and type checks covering all modified packages.",
+        "Verify runtime behavior directly for user-facing changes such as CLI output, API responses, or UI flows.",
+        "Summarize what changed, why it changed, exact verification commands run, and any unverified areas."
+      ],
+      "checks": [
+        "Target test suite passes with zero unexpected failures and zero silently skipped tests.",
+        "Lint and type-check commands exit zero on modified files.",
+        "Diff contains no credentials, personal paths, or unrelated edits.",
+        "Any schema change, breaking interface, or manual follow-up is called out clearly in the summary.",
+        "Verification ran on the final revision after the last edit or conflict resolution."
+      ],
+      "reasoning": "Running a deterministic verification pass on the exact final diff catches regressions, leaked secrets, and missing proof before changes reach shared branches."
+    }
+  ]
+}

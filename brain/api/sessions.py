@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import logging
+import sqlite3
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
@@ -235,13 +236,31 @@ def _enforce_payload_cap(response: dict, cap: int = _SESSION_START_CHAR_CAP) -> 
 
     response["_truncated"] = True
 
-    # Additive index first: a context_index overflow must not evict legacy
-    # personality / working_memory / recent_sessions.
+    # Additive index first: a context_index or scoped_index overflow must not
+    # evict legacy personality / working_memory / recent_sessions.
     if isinstance(response.get("context_index"), dict):
         ci_only = dict(response)
         ci_only["context_index"] = {"_truncated": True}
         if _serialized_len(ci_only) <= cap:
             response["context_index"] = {"_truncated": True}
+            return response
+
+    if isinstance(response.get("scoped_index"), dict):
+        si_only = dict(response)
+        si_only["scoped_index"] = {"_truncated": True}
+        if _serialized_len(si_only) <= cap:
+            response["scoped_index"] = {"_truncated": True}
+            return response
+
+    if isinstance(response.get("context_index"), dict) and isinstance(
+        response.get("scoped_index"), dict
+    ):
+        both = dict(response)
+        both["context_index"] = {"_truncated": True}
+        both["scoped_index"] = {"_truncated": True}
+        if _serialized_len(both) <= cap:
+            response["context_index"] = {"_truncated": True}
+            response["scoped_index"] = {"_truncated": True}
             return response
 
     # Before any list-halving, try an isolated personality replacement so a
@@ -264,6 +283,10 @@ def _enforce_payload_cap(response: dict, cap: int = _SESSION_START_CHAR_CAP) -> 
 
     # (parent, child) -> list field to halve; child=None means parent is a list.
     fields = (
+        ("scoped_index", "principles"),
+        ("scoped_index", "playbooks"),
+        ("scoped_index", "gotchas"),
+        ("scoped_index", "skills"),
         ("context_index", "flagged_issues"),
         ("context_index", "paths"),
         ("context_index", "tools"),
@@ -306,6 +329,7 @@ def _enforce_payload_cap(response: dict, cap: int = _SESSION_START_CHAR_CAP) -> 
     # because other blocks are also large.
     if _serialized_len(response) > cap:
         isolated = (
+            ("scoped_index", {"_truncated": True}),
             ("context_index", {"_truncated": True}),
             ("personality", {"_truncated": True}),
             ("recent_sessions", []),
@@ -313,6 +337,8 @@ def _enforce_payload_cap(response: dict, cap: int = _SESSION_START_CHAR_CAP) -> 
         )
         fitted = False
         for key, replacement in isolated:
+            if key == "scoped_index" and key not in response:
+                continue
             trial = dict(response)
             trial[key] = replacement
             if _serialized_len(trial) <= cap:
@@ -327,6 +353,7 @@ def _enforce_payload_cap(response: dict, cap: int = _SESSION_START_CHAR_CAP) -> 
     # response shape; never retain the oversized text.
     if _serialized_len(response) > cap:
         sid = response.get("session_id") or ""
+        had_scoped = "scoped_index" in response
         response.clear()
         response.update(
             {
@@ -338,6 +365,8 @@ def _enforce_payload_cap(response: dict, cap: int = _SESSION_START_CHAR_CAP) -> 
                 "_truncated": True,
             }
         )
+        if had_scoped:
+            response["scoped_index"] = {"_truncated": True}
     return response
 
 
@@ -625,11 +654,286 @@ async def _company_sync_lesson(
 # Endpoints
 # ---------------------------------------------------------------------------
 
+_SCOPED_INDEX_LIMIT = 8
+
+
+def _parse_json_str_list(raw) -> List[str]:
+    if isinstance(raw, list):
+        return [item for item in raw if isinstance(item, str)]
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return []
+        if isinstance(parsed, list):
+            return [item for item in parsed if isinstance(item, str)]
+    return []
+
+
+def _scope_match_spec(scope: str) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+    """Return (exact_tag_slugs, text_variants) with dash/underscore variants."""
+    s = (scope or "").strip().lower()
+    if not s:
+        return (), ()
+    slug_dash = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    slug_under = re.sub(r"[^a-z0-9]+", "_", s).strip("_")
+    exact_tags = tuple(dict.fromkeys(v for v in (s, slug_dash, slug_under) if v))
+    raw_vars = [
+        s,
+        s.replace("-", "_"),
+        s.replace("_", "-"),
+        s.replace("-", " "),
+        s.replace("_", " "),
+    ]
+    if slug_dash:
+        raw_vars.append(slug_dash)
+    if slug_under:
+        raw_vars.append(slug_under)
+    text_vars = tuple(dict.fromkeys(v for v in raw_vars if len(v) >= 2))
+    return exact_tags, text_vars
+
+
+def _note_matches_scope_direct(
+    note: dict, scope_spec: Tuple[Tuple[str, ...], Tuple[str, ...]]
+) -> bool:
+    exact_tags, text_vars = scope_spec
+    if not exact_tags and not text_vars:
+        return False
+    tags = [t.lower() for t in _parse_json_str_list(note.get("tags"))]
+    for slug in exact_tags:
+        if f"scope:{slug}" in tags or f"subject:{slug}" in tags:
+            return True
+    for variant in text_vars:
+        if any(variant in t for t in tags):
+            return True
+    watched = " ".join(_parse_json_str_list(note.get("watched_paths")))
+    haystack = f"{note.get('title') or ''} {note.get('body') or ''} {watched}".lower()
+    return any(variant in haystack for variant in text_vars)
+
+
+def _is_hub_match(
+    note: dict, scope: str, scope_spec: Tuple[Tuple[str, ...], Tuple[str, ...]]
+) -> bool:
+    if note.get("id") == scope:
+        return True
+    exact_tags, text_vars = scope_spec
+    tags = [t.lower() for t in _parse_json_str_list(note.get("tags"))]
+    for slug in exact_tags:
+        if f"scope:{slug}" in tags or f"subject:{slug}" in tags:
+            return True
+    for variant in text_vars:
+        if any(variant in t for t in tags):
+            return True
+    title = (note.get("title") or "").lower()
+    return any(variant in title for variant in text_vars)
+
+
+def _compact_scoped_item(note: dict) -> dict:
+    return {
+        "id": note.get("id"),
+        "title": note.get("title") or "",
+        "category": note.get("category") or "",
+    }
+
+
+def _build_scoped_index(scope: str) -> dict:
+    """Build bounded additive scoped_index enforcing visibility/review/expiry."""
+    from brain.access import current_employee_identity, note_visible
+    from brain.note_visibility import EXPIRED_SENTINEL, resolved_valid_until
+    from brain.utils.review_visibility import is_pending_or_rejected
+
+    scope = (scope or "").strip()
+    empty = {
+        "scope": scope,
+        "principles": [],
+        "playbooks": [],
+        "gotchas": [],
+        "skills": [],
+    }
+    if not scope:
+        return empty
+
+    reader = current_employee_identity()
+    if reader is not None and reader.denied:
+        return empty
+
+    try:
+        rows = read_query(
+            "SELECT * FROM notes WHERE retracted_at IS NULL "
+            "ORDER BY updated_at DESC, id ASC"
+        )
+    except sqlite3.OperationalError:
+        try:
+            rows = read_query("SELECT * FROM notes ORDER BY updated_at DESC, id ASC")
+        except sqlite3.OperationalError:
+            return empty
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    visible_notes: List[dict] = []
+    for raw in rows or []:
+        note = dict(raw) if not isinstance(raw, dict) else raw
+        if note.get("retracted_at") is not None:
+            continue
+        if is_pending_or_rejected(note):
+            continue
+        until = resolved_valid_until(note.get("valid_until"), note.get("tags"))
+        if until == EXPIRED_SENTINEL or bool(until and until < today):
+            continue
+        if reader is not None and not note_visible(reader, note):
+            continue
+        visible_notes.append(note)
+
+    scope_spec = _scope_match_spec(scope)
+    hub_ids = {
+        n["id"]
+        for n in visible_notes
+        if n.get("id") and _is_hub_match(n, scope, scope_spec)
+    }
+
+    applies_to: Dict[str, set] = {}
+    try:
+        edges = read_query(
+            "SELECT source_id, target_id FROM links WHERE relation = 'applies_to'"
+        )
+    except sqlite3.OperationalError:
+        edges = []
+    for edge in edges or []:
+        src = edge.get("source_id")
+        tgt = edge.get("target_id")
+        if src and tgt:
+            applies_to.setdefault(src, set()).add(tgt)
+            applies_to.setdefault(tgt, set()).add(src)
+
+    def _matches_scope(note: dict) -> bool:
+        if _note_matches_scope_direct(note, scope_spec):
+            return True
+        nid = note.get("id")
+        if nid and hub_ids and (applies_to.get(nid, set()) & hub_ids):
+            return True
+        return False
+
+    scoped_ids = {
+        n["id"] for n in visible_notes if n.get("id") and _matches_scope(n)
+    }
+
+    # 1. Principles: scoped first, then explicitly scope:global.
+    scoped_principles: List[dict] = []
+    global_principles: List[dict] = []
+    seen_principles: set = set()
+    for note in visible_notes:
+        if (note.get("category") or "").lower() != "principle":
+            continue
+        nid = note.get("id")
+        if not nid or nid in seen_principles:
+            continue
+        if _matches_scope(note):
+            seen_principles.add(nid)
+            scoped_principles.append(_compact_scoped_item(note))
+        else:
+            tags_lower = {t.lower() for t in _parse_json_str_list(note.get("tags"))}
+            if "scope:global" in tags_lower:
+                seen_principles.add(nid)
+                global_principles.append(_compact_scoped_item(note))
+    principles = (scoped_principles + global_principles)[:_SCOPED_INDEX_LIMIT]
+
+    # 2. Playbooks: approved playbooks table rows (personal/admin only), plus
+    # active scoped category='procedure' notes.
+    playbooks: List[dict] = []
+    if reader is None or reader.admin:
+        try:
+            pb_rows = read_query(
+                "SELECT * FROM playbooks WHERE status = 'approved' "
+                "ORDER BY updated_at DESC, slug ASC"
+            )
+        except sqlite3.OperationalError:
+            pb_rows = []
+        _exact_tags, text_vars = scope_spec
+        pb_variants = text_vars or (scope.lower(),)
+        for raw_pb in pb_rows or []:
+            pb = dict(raw_pb) if not isinstance(raw_pb, dict) else raw_pb
+            haystack = " ".join(
+                str(pb.get(k) or "")
+                for k in (
+                    "slug",
+                    "title",
+                    "domain",
+                    "reasoning",
+                    "trigger_keywords",
+                    "steps_json",
+                    "watched_paths",
+                )
+            ).lower()
+            if not any(variant in haystack for variant in pb_variants):
+                continue
+            slug = pb.get("slug") or ""
+            playbooks.append(
+                {
+                    "id": slug,
+                    "slug": slug,
+                    "title": pb.get("title") or "",
+                    "category": "playbook",
+                }
+            )
+            if len(playbooks) >= _SCOPED_INDEX_LIMIT:
+                break
+    if len(playbooks) < _SCOPED_INDEX_LIMIT:
+        for note in visible_notes:
+            if (note.get("category") or "").lower() != "procedure":
+                continue
+            if _matches_scope(note):
+                playbooks.append(_compact_scoped_item(note))
+                if len(playbooks) >= _SCOPED_INDEX_LIMIT:
+                    break
+
+    # 3. Gotchas: active scoped problem / failed-path notes.
+    gotchas: List[dict] = []
+    for note in visible_notes:
+        if not _matches_scope(note):
+            continue
+        cat = (note.get("category") or "").lower()
+        tags_lower = {t.lower() for t in _parse_json_str_list(note.get("tags"))}
+        if (
+            cat in ("problem", "failed-path")
+            or "failed-path" in tags_lower
+            or "polarity:failed-path" in tags_lower
+        ):
+            gotchas.append(_compact_scoped_item(note))
+            if len(gotchas) >= _SCOPED_INDEX_LIMIT:
+                break
+
+    # 4. Skills: active scoped skill notes or skills linked via applies_to to a scoped note.
+    skills: List[dict] = []
+    seen_skills: set = set()
+    for note in visible_notes:
+        if (note.get("category") or "").lower() != "skill":
+            continue
+        nid = note.get("id")
+        if not nid or nid in seen_skills:
+            continue
+        linked = applies_to.get(nid, set())
+        if _matches_scope(note) or (linked & scoped_ids):
+            seen_skills.add(nid)
+            skills.append(_compact_scoped_item(note))
+            if len(skills) >= _SCOPED_INDEX_LIMIT:
+                break
+
+    return {
+        "scope": scope,
+        "principles": principles,
+        "playbooks": playbooks,
+        "gotchas": gotchas,
+        "skills": skills,
+    }
+
+
 @router.post("/start")
 @marks_note_access
 async def session_start(req: SessionStart):
     """Register new session, return personality + working memory context."""
     _require_unicode_scalar_text(req.source)
+    if req.scope is not None:
+        _require_unicode_scalar_text(req.scope)
+    scope = (req.scope or "").strip()
     session_id = str(uuid.uuid4())[:12]
     now = datetime.now(timezone.utc).isoformat()
 
@@ -694,6 +998,8 @@ async def session_start(req: SessionStart):
         "recent_sessions": recent,
         "context_index": context_index,
     }
+    if scope:
+        response["scoped_index"] = _build_scoped_index(scope)
     if company_fields:
         response.update(company_fields)
     src = (source or "").strip().lower()

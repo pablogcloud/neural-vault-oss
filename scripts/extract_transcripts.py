@@ -28,6 +28,13 @@ _REDACTION_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
         "[REDACTED:PRIVATE]",
     ),
     (
+        re.compile(
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+            re.IGNORECASE,
+        ),
+        "[REDACTED:PRIVATE_KEY]",
+    ),
+    (
         re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{6,}", re.IGNORECASE),
         "Bearer [REDACTED]",
     ),
@@ -460,6 +467,10 @@ def extract_transcripts(
         _write_private_text(out_file, content)
         extracted_files.append(str(out_file))
         rendered_items.append((out_name, content))
+
+    for stale_batch in sorted(batches_dir.glob("batch_*.txt")):
+        if stale_batch.is_file():
+            stale_batch.unlink()
 
     batch_files: list[str] = []
     if rendered_items:
